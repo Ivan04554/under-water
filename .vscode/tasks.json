@@ -1,0 +1,39 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Редактор лодок",
+      "detail": "открыть редактор: лодки, слои, отсеки",
+      "type": "shell",
+      "command": "tools/run_editor.sh",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated" }
+    },
+    {
+      "label": "Редактор лодок: разрез",
+      "detail": "сразу снять левый борт, чтобы видеть отсеки",
+      "type": "shell",
+      "command": "tools/run_editor.sh -- --cutaway",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated" }
+    },
+    {
+      "label": "Тест: редактор без окна",
+      "detail": "режимы вида, слои, отсеки, запись JSON",
+      "type": "shell",
+      "command": "godot --headless --path . --script res://tools/editor_smoke.gd",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Тест: игра (автотест)",
+      "detail": "погружение, дифферент, плавучесть",
+      "type": "shell",
+      "command": "godot --headless --fixed-fps 60 --path . -- --autotest",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    }
+  ]
+}
