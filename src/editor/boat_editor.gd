@@ -1,8 +1,19 @@
+# корпус
+# godot --path . res://src/editor/boat_editor.tscn -- --boat=ss_kraken_2.json --yaw=-38 --pitch=8 --dist=86
+# разрез
+# godot --path . res://src/editor/boat_editor.tscn -- --boat=ss_kraken_2.json --cutaway --yaw=-90 --pitch=6 --dist=70
+# панель отсеков (инспектор уже прокручен вниз)
+# godot --path . res://src/editor/boat_editor.tscn -- --boat=ss_kraken_1.json --scroll=bottom
 extends Node3D
 ## Редактор подводных лодок: отдельная сцена, не трогает игру.
 ##
 ## Запуск:  godot --path . res://src/editor/boat_editor.tscn
 ## Снимок:  godot --path . res://src/editor/boat_editor.tscn -- --screenshot=/tmp/e.png --shot-frame=40
+##
+## Всё переключается в окне, аргументы нужны только для снимков: список лодок
+## слева, «Открыть»/«Сохранить», «Снимок», «Вид: корпус | разрез», галочки
+## слоёв и панель «Отсеки» справа. Горячие клавиши: X — разрез, I — интерьер,
+## F — вписать в кадр.
 ##
 ## Чертеж и ТТХ живут в одном JSON (data/subs/*.json): правишь параметры —
 ## сразу видишь силуэт, интерьер и сходимость проекта с физикой (масса/балласт).
@@ -46,6 +57,7 @@ var _shot_frame := 40
 var _frames := 0
 
 var _toggles := {}
+var _view_buttons: Array[Button] = []
 
 
 func _ready() -> void:
@@ -164,23 +176,43 @@ func _build_ui() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(root)
 
-	# Левая колонка: каталог лодок, видимость слоев, сводка ТТХ.
+	# Левая колонка: каталог лодок, вид, видимость слоев, сводка ТТХ.
 	var left := PanelContainer.new()
 	left.position = Vector2(12.0, 12.0)
-	left.custom_minimum_size = Vector2(238.0, 690.0)
+	left.anchor_bottom = 1.0
+	left.offset_bottom = -56.0
+	left.custom_minimum_size = Vector2(238.0, 0.0)
 	root.add_child(left)
 	var left_box := VBoxContainer.new()
 	left_box.add_theme_constant_override("separation", 7)
 	left.add_child(left_box)
 	left_box.add_child(_title("Лодки"))
 	_list = ItemList.new()
-	_list.custom_minimum_size = Vector2(222.0, 168.0)
+	_list.custom_minimum_size = Vector2(222.0, 110.0)
+	_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_list.item_selected.connect(_on_list_selected)
 	left_box.add_child(_list)
 	var buttons := HBoxContainer.new()
 	buttons.add_child(_button("Открыть", _open_selected))
 	buttons.add_child(_button("Сохранить", _save))
+	buttons.add_child(_button("Снимок", _save_screenshot))
 	left_box.add_child(buttons)
+
+	# Режим просмотра — двумя кнопками, чтобы «разрез» не искали в слоях.
+	left_box.add_child(_title("Вид"))
+	var view_row := HBoxContainer.new()
+	var full := _button("корпус", func() -> void: _set_cutaway(false))
+	full.tooltip_text = "целый корпус: палуба, рубка, обшивка с обоих бортов"
+	var cut := _button("разрез", func() -> void: _set_cutaway(true))
+	cut.tooltip_text = "снять левый борт и половину палубы — видно отсеки (X)"
+	var view_group := ButtonGroup.new()
+	for button: Button in [full, cut]:
+		button.toggle_mode = true
+		button.button_group = view_group
+		view_row.add_child(button)
+	left_box.add_child(view_row)
+	_view_buttons = [full, cut]
+	_sync_view_buttons()
 
 	left_box.add_child(_title("Слои"))
 	var layers := GridContainer.new()
@@ -197,12 +229,6 @@ func _build_ui() -> void:
 	wire.toggled.connect(func(_pressed: bool) -> void: _apply_edges())
 	layers.add_child(wire)
 	_toggles["wire"] = wire
-	var cut := CheckBox.new()
-	cut.text = "разрез"
-	cut.tooltip_text = "снять левый борт и половину палубы — видно отсеки"
-	cut.toggled.connect(func(pressed: bool) -> void: _set_cutaway(pressed))
-	layers.add_child(cut)
-	_toggles["cut"] = cut
 	left_box.add_child(layers)
 
 	left_box.add_child(_title("Проект"))
@@ -230,14 +256,25 @@ func _build_ui() -> void:
 	scroll.add_child(_inspector)
 	_build_inspector()
 
+	# Статус и подсказка идут справа от панели, чтобы не наезжать на сводку.
 	_status = _label("", 12)
 	_status.anchor_top = 1.0
 	_status.anchor_bottom = 1.0
-	_status.offset_left = 14.0
-	_status.offset_right = 900.0
+	_status.offset_left = 264.0
+	_status.offset_right = 920.0
 	_status.offset_top = -26.0
 	_status.offset_bottom = -6.0
 	root.add_child(_status)
+
+	var hint := _label("ЛКМ — вращение · СКМ — сдвиг · колесо — зум · F — вписать · X — разрез · I — интерьер", 11)
+	hint.anchor_top = 1.0
+	hint.anchor_bottom = 1.0
+	hint.offset_left = 264.0
+	hint.offset_right = 920.0
+	hint.offset_top = -46.0
+	hint.offset_bottom = -28.0
+	hint.add_theme_color_override("font_color", Color(0.70, 0.78, 0.84))
+	root.add_child(hint)
 
 	# Аргументы командной строки перекрывают состояние переключателей.
 	if _want_interior:
@@ -247,8 +284,7 @@ func _build_ui() -> void:
 			(_toggles["hull"] as CheckBox).button_pressed = false
 	if _want_cutaway:
 		_cutaway = true
-		if _toggles.has("cut"):
-			(_toggles["cut"] as CheckBox).set_pressed_no_signal(true)
+		_sync_view_buttons()
 		if _toggles.has("interior"):
 			(_toggles["interior"] as CheckBox).set_pressed_no_signal(true)
 		# Разрез читается с борта, а не с ракурса: ставим камеру по траверзу.
@@ -779,16 +815,61 @@ func _rebuild_model() -> void:
 ## Пересобираем модель, потому что меняется не видимость, а сама геометрия.
 func _set_cutaway(pressed: bool) -> void:
 	if _cutaway == pressed:
+		_sync_view_buttons()
 		return
 	_cutaway = pressed
 	if pressed:
 		var check: CheckBox = _toggles.get("interior", null)
-		if check != null:
-			check.set_pressed_no_signal(true)
+		if check != null and not check.button_pressed:
+			check.button_pressed = true
 		if absf(_yaw) < 20.0:
 			_yaw = -90.0
+	_sync_view_buttons()
 	_rebuild_model()
 	_status.text = "Разрез: %s" % ("левый борт снят" if pressed else "корпус целиком")
+
+
+## Кнопки «корпус | разрез» держим в согласии с _cutaway (в т.ч. после --cutaway).
+func _sync_view_buttons() -> void:
+	if _view_buttons.size() < 2:
+		return
+	_view_buttons[0].set_pressed_no_signal(not _cutaway)
+	_view_buttons[1].set_pressed_no_signal(_cutaway)
+
+
+## Горячие клавиши: буквы не должны воровать ввод у полей со значениями.
+func _toggle_layer(key: String) -> void:
+	var check: CheckBox = _toggles.get(key, null)
+	if check == null:
+		return
+	check.button_pressed = not check.button_pressed
+	_status.text = "%s: %s" % [check.text, "видно" if check.button_pressed else "скрыто"]
+
+
+## Вписать лодку в кадр после вращения/разреза.
+func _fit_camera() -> void:
+	if _spec == null:
+		return
+	_focus = Vector3(0.0, _spec.height_m * 0.5, 0.0)
+	_dist = clampf(_spec.length_m * 1.55, 20.0, 260.0)
+	_update_camera()
+	_status.text = "Камера вписана: %.0f м" % _dist
+
+
+## Кнопка «Снимок»: PNG рядом с пользовательскими данными Godot.
+func _save_screenshot() -> void:
+	var stamp := Time.get_datetime_string_from_system().replace(":", "-")
+	var dir := "user://screenshots"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var path := "%s/boat_%s.png" % [dir, stamp]
+	await RenderingServer.frame_post_draw
+	var image := get_viewport().get_texture().get_image()
+	var error := image.save_png(path)
+	if error != OK:
+		push_error("BoatEditor: не удалось сохранить снимок (%d)" % error)
+		_status.text = "Снимок не записался (%d)" % error
+	else:
+		_status.text = "Снимок: %s" % ProjectSettings.globalize_path(path)
 
 
 func _apply_visibility() -> void:
@@ -840,6 +921,9 @@ func _update_camera() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		_on_hotkey(event as InputEventKey)
+		return
 	if event is InputEventMouseButton:
 		var button := event as InputEventMouseButton
 		if button.button_index == MOUSE_BUTTON_LEFT:
@@ -860,6 +944,24 @@ func _unhandled_input(event: InputEvent) -> void:
 			_yaw -= motion.relative.x * 0.4
 			_pitch = clampf(_pitch + motion.relative.y * 0.3, 2.0, 86.0)
 		_update_camera()
+
+
+## Горячие клавиши без модификаторов: в поле ввода буква — это текст, не команда.
+func _on_hotkey(key: InputEventKey) -> void:
+	if key.ctrl_pressed or key.alt_pressed or key.meta_pressed:
+		return
+	if get_viewport().gui_get_focus_owner() is LineEdit:
+		return
+	match key.keycode:
+		KEY_X:
+			_set_cutaway(not _cutaway)
+		KEY_I:
+			_toggle_layer("interior")
+		KEY_F:
+			_fit_camera()
+		_:
+			return
+	get_viewport().set_input_as_handled()
 
 
 func _process(_delta: float) -> void:

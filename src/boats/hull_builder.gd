@@ -541,7 +541,7 @@ static func _build_fittings(root: Node3D, st: Stations, fit: Dictionary, tower: 
 
 # --- Интерьер: отсеки по данным спеки (объёмы и центры берём из физики) ---
 
-static func _build_interior(root: Node3D, spec: SubmarineSpec, _half_len: float,
+static func _build_interior(root: Node3D, spec: SubmarineSpec, half_len: float,
 		half_beam: float, half_h: float, deck_top: float, tower: Dictionary, mat: Dictionary,
 		cut := false) -> void:
 	var comps := spec.compartments
@@ -556,6 +556,7 @@ static func _build_interior(root: Node3D, spec: SubmarineSpec, _half_len: float,
 	if total <= 0.0:
 		return
 	var tower_half_w := maxf(0.7, float(tower.get("width_m", 2.9)) * 0.5 - 0.25)
+	var st := Stations.new(spec)
 	for comp: Dictionary in comps:
 		var length := float(comp.get("length_m", 0.0))
 		if length <= 0.0:
@@ -565,14 +566,23 @@ static func _build_interior(root: Node3D, spec: SubmarineSpec, _half_len: float,
 		var level := int(comp.get("level", 0))
 		var fy := floor_y
 		var hw := half_beam * 0.55
+		var h := room_h
 		if level > 0:
 			# Верхний ярус живёт внутри рубки: пол на палубе, ширина по ограждению.
 			fy = deck_top + 0.05
 			hw = tower_half_w
 		var zc := CompartmentCatalog.center_z(comp)
 		zc = clampf(zc, -inner_len * 0.5 + length * 0.5, inner_len * 0.5 - length * 0.5)
-		_room(root, zc, length, hw, fy, room_h, mat, cut)
-		_props(root, comp, zc, length, hw, fy, room_h, mat)
+		if level <= 0:
+			# Обвод сужается к носу и корме: комната не должна торчать из обшивки.
+			var section := st.at(clampf(0.5 + zc / (2.0 * half_len), 0.0, 1.0))
+			hw = clampf(minf(hw, half_beam * section.x - 0.15), 0.2, hw)
+			var hull_bottom := (section.z - section.y) * half_h
+			var hull_top := (section.z + section.y) * half_h
+			fy = maxf(fy, hull_bottom + 0.12)
+			h = clampf(minf(room_h, hull_top - fy - 0.1), 0.6, room_h)
+		_room(root, zc, length, hw, fy, h, mat, cut)
+		_props(root, comp, zc, length, hw, fy, h, mat)
 
 
 static func _room(root: Node3D, zc: float, room_len: float, inner_half_w: float,
