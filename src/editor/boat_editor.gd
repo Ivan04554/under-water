@@ -24,11 +24,16 @@ var _list: ItemList
 var _status: Label
 var _metrics: Label
 var _station_box: VBoxContainer
+var _comp_box: VBoxContainer
 var _inspector: VBoxContainer
+var _scroll: ScrollContainer
 var _boat_arg := ""
 var _dragging := false
 var _capturing := false
 var _want_interior := false
+var _want_cutaway := false
+var _want_scroll_bottom := false
+var _cutaway := false
 
 # Орбитальная камера
 var _yaw := -38.0
@@ -68,6 +73,10 @@ func _parse_args() -> void:
 			_dist = float(arg.trim_prefix("--dist="))
 		elif arg == "--interior":
 			_want_interior = true
+		elif arg == "--cutaway":
+			_want_cutaway = true
+		elif arg == "--scroll=bottom":
+			_want_scroll_bottom = true
 
 
 ## Игра рисуется в 320x180; редактору нужен нормальный размер интерфейса.
@@ -188,6 +197,12 @@ func _build_ui() -> void:
 	wire.toggled.connect(func(_pressed: bool) -> void: _apply_edges())
 	layers.add_child(wire)
 	_toggles["wire"] = wire
+	var cut := CheckBox.new()
+	cut.text = "разрез"
+	cut.tooltip_text = "снять левый борт и половину палубы — видно отсеки"
+	cut.toggled.connect(func(pressed: bool) -> void: _set_cutaway(pressed))
+	layers.add_child(cut)
+	_toggles["cut"] = cut
 	left_box.add_child(layers)
 
 	left_box.add_child(_title("Проект"))
@@ -208,6 +223,7 @@ func _build_ui() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	right.add_child(scroll)
+	_scroll = scroll
 	_inspector = VBoxContainer.new()
 	_inspector.custom_minimum_size = Vector2(306.0, 0.0)
 	_inspector.add_theme_constant_override("separation", 6)
@@ -229,6 +245,15 @@ func _build_ui() -> void:
 			(_toggles["interior"] as CheckBox).button_pressed = true
 		if _toggles.has("hull"):
 			(_toggles["hull"] as CheckBox).button_pressed = false
+	if _want_cutaway:
+		_cutaway = true
+		if _toggles.has("cut"):
+			(_toggles["cut"] as CheckBox).set_pressed_no_signal(true)
+		if _toggles.has("interior"):
+			(_toggles["interior"] as CheckBox).set_pressed_no_signal(true)
+		# Разрез читается с борта, а не с ракурса: ставим камеру по траверзу.
+		if absf(_yaw) < 20.0:
+			_yaw = -90.0
 
 
 func _title(text: String) -> Label:
@@ -309,6 +334,31 @@ func _build_inspector() -> void:
 	_add_fit_check("saddle_tanks", "бортовые цистерны")
 	_add_fit_check("net_cutter", "сетерез")
 	_add_fit_check("wire", "антенный провод")
+
+	_inspector.add_child(_title("Отсеки (нос → корма)"))
+	_inspector.add_child(_label(
+		"Тип задаёт начинку. Объём участвует в затоплении, центр — в дифференте.", 11))
+	var add_row := HBoxContainer.new()
+	add_row.add_theme_constant_override("separation", 4)
+	var picker := OptionButton.new()
+	picker.custom_minimum_size = Vector2(186.0, 0.0)
+	for kind: String in CompartmentCatalog.kinds():
+		picker.add_item(CompartmentCatalog.title_of(kind))
+	picker.select(0)
+	add_row.add_child(picker)
+	add_row.add_child(_button("+ отсек", func() -> void: _add_compartment(
+		CompartmentCatalog.kinds()[maxi(0, picker.selected)])))
+	_inspector.add_child(add_row)
+	var pack_row := HBoxContainer.new()
+	pack_row.add_theme_constant_override("separation", 4)
+	var pack := _button("стыковать отсеки", _pack_compartments)
+	pack.tooltip_text = "разложить отсеки подряд от носа к корме, сохранив длины"
+	pack_row.add_child(pack)
+	_inspector.add_child(pack_row)
+	_comp_box = VBoxContainer.new()
+	_comp_box.add_theme_constant_override("separation", 4)
+	_inspector.add_child(_comp_box)
+	_rebuild_comp_rows()
 
 
 func _rebuild_inspector() -> void:
@@ -432,6 +482,183 @@ func _set_station_count(delta: int) -> void:
 	_status.text = "Шпангоутов: %d" % count
 
 
+# --- Отсеки: список типов из CompartmentCatalog, свойства правятся на месте ---
+
+func _comps() -> Array:
+	var arr: Variant = _data.get("compartments", [])
+	if not arr is Array:
+		arr = []
+		_data["compartments"] = arr
+	return arr
+
+
+func _half_len() -> float:
+	return float((_data.get("hull", {}) as Dictionary).get("length_m", 50.0)) * 0.5
+
+
+func _rebuild_comp_rows() -> void:
+	if _comp_box == null:
+		return
+	for child in _comp_box.get_children():
+		_comp_box.remove_child(child)
+		child.queue_free()
+	var comps := _comps()
+	if comps.is_empty():
+		_comp_box.add_child(_label("Отсеков нет: выбери тип и нажми «+ отсек».", 11))
+		return
+	for i in comps.size():
+		_comp_box.add_child(_comp_row(i, comps[i] as Dictionary))
+
+
+func _comp_row(index: int, comp: Dictionary) -> Control:
+	var panel := PanelContainer.new()
+	var margin := MarginContainer.new()
+	for side: String in ["left", "right"]:
+		margin.add_theme_constant_override("margin_" + side, 6)
+	for side: String in ["top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 4)
+	panel.add_child(margin)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 2)
+	margin.add_child(box)
+
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 4)
+	var picker := OptionButton.new()
+	picker.custom_minimum_size = Vector2(208.0, 0.0)
+	var kinds := CompartmentCatalog.kinds()
+	var kind := str(comp.get("kind", comp.get("id", "")))
+	for i in kinds.size():
+		picker.add_item(CompartmentCatalog.title_of(kinds[i]))
+		if kinds[i] == kind:
+			picker.select(i)
+	picker.tooltip_text = CompartmentCatalog.hint_of(kind)
+	picker.item_selected.connect(func(selected: int) -> void: _set_comp_kind(index, kinds[selected]))
+	head.add_child(picker)
+	var remove := _button("✕", func() -> void: _remove_compartment(index))
+	remove.tooltip_text = "убрать отсек"
+	head.add_child(remove)
+	box.add_child(head)
+
+	var grid := GridContainer.new()
+	grid.columns = 2
+	box.add_child(grid)
+	_add_comp_spin(grid, index, comp, "volume_m3", "объём, м³", 2.0, 200.0, 1.0)
+	_add_comp_spin(grid, index, comp, "length_m", "длина, м", 1.0, 30.0, 0.1)
+	_add_comp_spin(grid, index, comp, "center_z", "центр z, м", -_half_len(), _half_len(), 0.1)
+	_add_comp_spin(grid, index, comp, "level", "ярус (1 — рубка)", 0.0, 1.0, 1.0)
+	return panel
+
+
+func _add_comp_spin(grid: GridContainer, index: int, comp: Dictionary, key: String,
+		caption: String, min_value: float, max_value: float, step: float) -> void:
+	var label := _label(caption, 11)
+	label.custom_minimum_size = Vector2(116.0, 0.0)
+	grid.add_child(label)
+	var spin := SpinBox.new()
+	spin.min_value = min_value
+	spin.max_value = max_value
+	spin.step = step
+	spin.custom_minimum_size = Vector2(110.0, 0.0)
+	var value := CompartmentCatalog.center_z(comp) if key == "center_z" else float(comp.get(key, 0.0))
+	spin.set_value_no_signal(value)
+	spin.value_changed.connect(func(new_value: float) -> void: _set_comp_value(index, key, new_value))
+	grid.add_child(spin)
+
+
+func _set_comp_value(index: int, key: String, value: float) -> void:
+	var comps := _comps()
+	if index < 0 or index >= comps.size():
+		return
+	var comp: Dictionary = comps[index]
+	if key == "center_z":
+		var center: Array = comp.get("center", [0.0, -0.5, 0.0])
+		while center.size() < 3:
+			center.append(0.0)
+		center[2] = value
+		comp["center"] = center
+	elif key == "level":
+		comp["level"] = int(round(value))
+	else:
+		comp[key] = value
+	_apply()
+
+
+func _set_comp_kind(index: int, kind: String) -> void:
+	var comps := _comps()
+	if index < 0 or index >= comps.size():
+		return
+	var comp: Dictionary = comps[index]
+	var old_kind := str(comp.get("kind", comp.get("id", "")))
+	# Если отсек не правили руками — подставляем типовые размеры нового типа.
+	var pristine := str(comp.get("name", "")) == CompartmentCatalog.title_of(old_kind)
+	comp["kind"] = kind
+	comp["name"] = CompartmentCatalog.title_of(kind)
+	if pristine:
+		var meta := CompartmentCatalog.by_kind(kind)
+		comp["volume_m3"] = float(meta.get("volume_m3", 20.0))
+		comp["length_m"] = float(meta.get("length_m", 3.0))
+		comp["level"] = int(meta.get("level", 0))
+	_apply()
+	_rebuild_comp_rows()
+
+
+func _add_compartment(kind: String) -> void:
+	var comps := _comps()
+	var half := _half_len()
+	var z := -half * 0.6
+	if not comps.is_empty():
+		var last: Dictionary = comps[comps.size() - 1]
+		z = CompartmentCatalog.center_z(last) + (float(last.get("length_m", 3.0)) + 4.0) * 0.5 + 0.5
+	z = clampf(z, -half * 0.9, half * 0.9)
+	comps.append(CompartmentCatalog.make_entry(kind, z, comps.size()))
+	_data["compartments"] = comps
+	_apply()
+	_rebuild_comp_rows()
+	_status.text = "Добавлен отсек: %s (z = %.1f м)" % [CompartmentCatalog.title_of(kind), z]
+
+
+func _remove_compartment(index: int) -> void:
+	var comps := _comps()
+	if index < 0 or index >= comps.size():
+		return
+	var removed: Dictionary = comps[index]
+	comps.remove_at(index)
+	_data["compartments"] = comps
+	_apply()
+	_rebuild_comp_rows()
+	_status.text = "Убран отсек: %s" % str(removed.get("name", ""))
+
+
+## Кладёт отсеки вплотную друг к другу: порядок в списке = порядок от носа к корме.
+## Длины сохраняются, меняются только центры (они же участвуют в дифференте).
+## Верхний ярус (рубка) не двигаем: он стоит над центральным постом, а не в ряд.
+func _pack_compartments() -> void:
+	var comps := _comps()
+	if comps.is_empty():
+		return
+	var total := 0.0
+	for comp: Variant in comps:
+		if int((comp as Dictionary).get("level", 0)) > 0:
+			continue
+		total += maxf(1.0, float((comp as Dictionary).get("length_m", 3.0)))
+	var z := -total * 0.5
+	for comp: Variant in comps:
+		var entry: Dictionary = comp
+		if int(entry.get("level", 0)) > 0:
+			continue
+		var length := maxf(1.0, float(entry.get("length_m", 3.0)))
+		var center: Array = entry.get("center", [0.0, -0.5, 0.0])
+		while center.size() < 3:
+			center.append(0.0)
+		center[2] = z + length * 0.5
+		entry["center"] = center
+		z += length
+	_apply()
+	_rebuild_comp_rows()
+	_status.text = "Отсеки состыкованы: %.1f м (корпус %.1f м)" % [total, _half_len() * 2.0]
+
+
 # --- Модель, файлы, камера ---
 
 func _scan_boats() -> void:
@@ -529,14 +756,39 @@ func _rebuild_model() -> void:
 	_boat_root = Node3D.new()
 	_boat_root.name = "Boat"
 	add_child(_boat_root)
-	_parts = HullBuilder.build(_boat_root, _spec, _materials)
+	_parts = HullBuilder.build(_boat_root, _spec, _materials, {"cutaway": _cutaway})
 	_parts["edges"] = HullBuilder.build_edges(_boat_root, _spec)
+	if _cutaway:
+		# В разрезе снятый борт затеняет отсеки — подвешиваем лампу внутрь корпуса.
+		var lamp := OmniLight3D.new()
+		lamp.name = "InteriorLight"
+		lamp.position = Vector3(0.0, 0.2, 0.0)
+		lamp.omni_range = maxf(10.0, _spec.length_m * 0.6)
+		lamp.light_energy = 1.4
+		lamp.light_color = Color(1.0, 0.93, 0.80)
+		_boat_root.add_child(lamp)
 	# Киль ставим на сетку стапеля, камеру наводим в центр лодки.
 	_boat_root.position.y = _spec.height_m * 0.5
 	_focus = Vector3(0.0, _spec.height_m * 0.5, 0.0)
 	_apply_visibility()
 	_apply_edges()
 	_update_camera()
+
+
+## «Разрез»: левый борт и половина палубы сняты, интерьер включён.
+## Пересобираем модель, потому что меняется не видимость, а сама геометрия.
+func _set_cutaway(pressed: bool) -> void:
+	if _cutaway == pressed:
+		return
+	_cutaway = pressed
+	if pressed:
+		var check: CheckBox = _toggles.get("interior", null)
+		if check != null:
+			check.set_pressed_no_signal(true)
+		if absf(_yaw) < 20.0:
+			_yaw = -90.0
+	_rebuild_model()
+	_status.text = "Разрез: %s" % ("левый борт снят" if pressed else "корпус целиком")
 
 
 func _apply_visibility() -> void:
@@ -568,6 +820,9 @@ func _refresh_metrics() -> void:
 		"запас плавучести %.0f т" % float(m["reserve_t"]),
 		"нужен балласт %.0f м³" % float(m["neutral_m3"]),
 		"цистерны %.0f м³ — %s" % [float(m["tanks_m3"]), "запас есть" if bool(m["tanks_ok"]) else "МАЛО"],
+		"отсеки: %d, %.0f м³, экипаж %d" % [int(m["comps"]), float(m["comp_volume_m3"]), int(m["crew"])],
+		"длина отсеков %.1f из %.1f м — %s" % [float(m["comp_length_m"]), _spec.length_m * 0.88,
+			"влезают" if bool(m["comp_fits"]) else "НЕ ВЛЕЗАЮТ"],
 		"шпангоутов %d, ~%d тр." % [_station_count(), int(m["triangles"])],
 	])
 	_metrics.add_theme_color_override("font_color",
@@ -611,6 +866,11 @@ func _process(_delta: float) -> void:
 	if _screenshot_path.is_empty() or _capturing:
 		return
 	_frames += 1
+	# Снимок инспектора снизу: панель успевает посчитать высоту к третьему кадру.
+	if _want_scroll_bottom and _scroll != null and _frames >= 3:
+		_scroll.scroll_vertical = int(_scroll.get_v_scroll_bar().max_value)
+		if _frames >= 8:
+			_want_scroll_bottom = false
 	if _frames >= _shot_frame:
 		_capture()
 

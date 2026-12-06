@@ -81,9 +81,16 @@
     ]
   },
   "compartments": [
-    { "id": "bow", "name": "Носовой отсек", "volume_m3": 40.0, "center": [0.0, -0.5, -18.0] },
-    { "id": "control", "name": "Центральный пост", "volume_m3": 30.0, "center": [0.0, 0.5, -2.0] },
-    { "id": "engine", "name": "Машинное отделение", "volume_m3": 45.0, "center": [0.0, -0.5, 18.0] }
+    { "id": "bow", "kind": "torpedo_bow", "name": "Носовой торпедный отсек", "volume_m3": 55.0, "length_m": 7.0, "level": 0, "center": [0.0, -0.5, -16.4] },
+    { "id": "battery", "kind": "battery_room", "name": "Аккумуляторная яма", "volume_m3": 30.0, "length_m": 4.0, "level": 0, "center": [0.0, -0.5, -10.9] },
+    { "id": "control", "kind": "control_room", "name": "Центральный пост", "volume_m3": 45.0, "length_m": 6.0, "level": 0, "center": [0.0, 0.5, -5.9] },
+    { "id": "tower", "kind": "conning_tower", "name": "Боевая рубка", "volume_m3": 18.0, "length_m": 3.0, "level": 1, "center": [0.0, 0.5, -5.2] },
+    { "id": "captain", "kind": "captain_cabin", "name": "Каюта командира", "volume_m3": 10.0, "length_m": 2.2, "level": 0, "center": [0.0, 0.2, -1.8] },
+    { "id": "crew", "kind": "crew_berth", "name": "Кубрик команды", "volume_m3": 24.0, "length_m": 4.2, "level": 0, "center": [0.0, 0.2, 1.4] },
+    { "id": "galley", "kind": "galley", "name": "Камбуз", "volume_m3": 8.0, "length_m": 1.8, "level": 0, "center": [0.0, 0.2, 4.4] },
+    { "id": "radio", "kind": "radio_room", "name": "Радиорубка", "volume_m3": 15.0, "length_m": 2.5, "level": 0, "center": [0.0, 0.2, 6.6] },
+    { "id": "engine", "kind": "engine_room", "name": "Дизельное отделение", "volume_m3": 55.0, "length_m": 7.0, "level": 0, "center": [0.0, -0.5, 11.3] },
+    { "id": "motor", "kind": "motor_room", "name": "Электромоторное отделение", "volume_m3": 35.0, "length_m": 5.0, "level": 0, "center": [0.0, -0.5, 17.3] }
   ],
   "autopilot": {
     "depth_rate_gain": 0.06,

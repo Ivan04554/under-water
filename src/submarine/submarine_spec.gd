@@ -145,11 +145,15 @@ static func from_dict(data: Dictionary) -> SubmarineSpec:
 	spec.compartments.clear()
 	for raw: Variant in data.get("compartments", []):
 		if raw is Dictionary:
+			var kind := str(raw.get("kind", raw.get("id", "comp")))
 			spec.compartments.append({
-				"id": str(raw.get("id", "comp")),
-				"name": str(raw.get("name", "Отсек")),
+				"id": str(raw.get("id", kind)),
+				"kind": kind,
+				"name": str(raw.get("name", kind)),
 				"volume_m3": _num(raw, "volume_m3", 20.0),
 				"center": _vec3(raw, "center", Vector3.ZERO),
+				"length_m": _num(raw, "length_m", 0.0),
+				"level": int(_num(raw, "level", 0.0)),
 			})
 
 	var auto := _sub(data, "autopilot")

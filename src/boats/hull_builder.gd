@@ -43,30 +43,32 @@ const DEFAULT_FITTINGS := {
 
 ## Собирает модель и возвращает части, которые оживают от команд (винт, рули).
 ## materials можно передать свой (редактор переключает на них режим каркаса).
-static func build(parent: Node3D, spec: SubmarineSpec, materials := {}) -> Dictionary:
+## options.cutaway = true — разрез: левый борт и палуба сняты, интерьер виден сразу.
+static func build(parent: Node3D, spec: SubmarineSpec, materials := {}, options := {}) -> Dictionary:
 	var mat: Dictionary = materials if not materials.is_empty() else make_materials()
+	var cut := bool(options.get("cutaway", false))
 	var st := Stations.new(spec)
 	var half_len := spec.length_m * 0.5
 	var half_beam := spec.beam_m * 0.5
 	var half_h := spec.height_m * 0.5
 
 	var hull_root := _node(parent, "Hull")
-	_build_hull(hull_root, st, half_len, half_beam, half_h, mat)
+	_build_hull(hull_root, st, half_len, half_beam, half_h, mat, cut)
 
 	var deck_cfg := deck_of(spec)
 	var deck_root := _node(parent, "Deck")
-	var deck_top := _build_deck(deck_root, st, deck_cfg, half_len, half_beam, half_h, mat)
+	var deck_top := _build_deck(deck_root, st, deck_cfg, half_len, half_beam, half_h, mat, cut)
 
 	var tower_cfg := tower_of(spec)
 	var tower_root := _node(parent, "Tower")
 	var tower_top := _build_tower(tower_root, tower_cfg, half_len, deck_top, mat)
 
 	var details := _node(parent, "Details")
-	_build_fittings(details, st, fittings_of(spec), tower_cfg, half_len, half_beam, half_h, deck_top, mat)
+	_build_fittings(details, st, fittings_of(spec), tower_cfg, half_len, half_beam, half_h, deck_top, mat, cut)
 
 	var interior := _node(parent, "Interior")
-	_build_interior(interior, spec, half_len, half_beam, half_h, mat)
-	interior.visible = false
+	_build_interior(interior, spec, half_len, half_beam, half_h, deck_top, tower_cfg, mat, cut)
+	interior.visible = cut
 
 	var moving := _build_running_gear(parent, spec, half_len, half_beam, half_h, mat)
 	return {
@@ -200,18 +202,22 @@ static func section_weight(spec: SubmarineSpec, t: float) -> float:
 
 # --- Корпус: лофт по шпангоутам ---
 
-static func _build_hull(root: Node3D, st: Stations, half_len: float, half_beam: float, half_h: float, mat: Dictionary) -> void:
+static func _build_hull(root: Node3D, st: Stations, half_len: float, half_beam: float, half_h: float,
+		mat: Dictionary, cut := false) -> void:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rings: Array[PackedVector3Array] = []
 	for s: Dictionary in st.list:
-		rings.append(_hull_ring(s, half_len, half_beam, half_h))
+		rings.append(_hull_ring(s, half_len, half_beam, half_h, cut))
 	for i in rings.size() - 1:
 		var a := rings[i]
 		var b := rings[i + 1]
 		var axis := _ring_axis(a, b)
-		for j in RING_SEGMENTS:
-			var k := (j + 1) % RING_SEGMENTS
+		var count := a.size()
+		# В разрезе дуга не замкнута: последняя точка не соединяется с первой.
+		var segs := count if not cut else count - 1
+		for j in segs:
+			var k := (j + 1) % count
 			_tri(tool, a[j], a[k], b[k], axis)
 			_tri(tool, a[j], b[k], b[j], axis)
 	_cap_ring(tool, rings[0], -1.0)
@@ -225,13 +231,24 @@ static func _build_hull(root: Node3D, st: Stations, half_len: float, half_beam: 
 	root.add_child(instance)
 
 
-static func _hull_ring(s: Dictionary, half_len: float, half_beam: float, half_h: float) -> PackedVector3Array:
+static func _hull_ring(s: Dictionary, half_len: float, half_beam: float, half_h: float,
+		cut := false) -> PackedVector3Array:
 	var t := float(s["t"])
 	var w := float(s["w"])
 	var h := float(s["h"])
 	var y := float(s["y"])
 	var z := (t - 0.5) * 2.0 * half_len
 	var points := PackedVector3Array()
+	if cut:
+		# Дуга от днища (-90°) через правый борт (0°) к верху (+90°): левый борт снят.
+		var arc := RING_SEGMENTS / 2 + 1
+		for j in arc:
+			var angle := -PI * 0.5 + PI * float(j) / float(arc - 1)
+			points.append(Vector3(
+				cos(angle) * half_beam * w,
+				(y + sin(angle) * h) * half_h,
+				z))
+		return points
 	for j in RING_SEGMENTS:
 		var angle := TAU * float(j) / float(RING_SEGMENTS)
 		points.append(Vector3(
@@ -277,7 +294,7 @@ static func _tri(tool: SurfaceTool, p0: Vector3, p1: Vector3, p2: Vector3, axis:
 # --- Палуба-надстройка (casing) ---
 
 static func _build_deck(root: Node3D, st: Stations, cfg: Dictionary, half_len: float,
-		half_beam: float, half_h: float, mat: Dictionary) -> float:
+		half_beam: float, half_h: float, mat: Dictionary, cut := false) -> float:
 	var t0 := float(cfg["t0"])
 	var t1 := float(cfg["t1"])
 	var height := float(cfg["height"])
@@ -289,7 +306,7 @@ static func _build_deck(root: Node3D, st: Stations, cfg: Dictionary, half_len: f
 	var rings: Array[PackedVector3Array] = []
 	for i in segs + 1:
 		var u := float(i) / float(segs)
-		rings.append(_deck_ring(st, lerpf(t0, t1, u), u, width, height, lift, half_len, half_beam, half_h))
+		rings.append(_deck_ring(st, lerpf(t0, t1, u), u, width, height, lift, half_len, half_beam, half_h, cut))
 	for i in segs:
 		var a := rings[i]
 		var b := rings[i + 1]
@@ -310,13 +327,20 @@ static func _build_deck(root: Node3D, st: Stations, cfg: Dictionary, half_len: f
 	var mid_t := (t0 + t1) * 0.5
 	var top := st.top_y(mid_t, half_h) + lift
 	# Настил по верху палубы: тёмная дорожка, по ней ходят вахтенные.
-	_box(root, Vector3(half_beam * width * 0.42, 0.05, (t1 - t0) * 2.0 * half_len * 0.86),
-		Vector3(0.0, top + 0.01, (mid_t - 0.5) * 2.0 * half_len), mat["deck_dark"])
+	# В разрезе остаётся только правый борт, иначе доска висит над пустотой.
+	var walk_w := half_beam * width * 0.42
+	var walk_x := 0.0
+	if cut:
+		walk_w *= 0.5
+		walk_x = walk_w * 0.5
+	_box(root, Vector3(walk_w, 0.05, (t1 - t0) * 2.0 * half_len * 0.86),
+		Vector3(walk_x, top + 0.01, (mid_t - 0.5) * 2.0 * half_len), mat["deck_dark"])
 	return top
 
 
 static func _deck_ring(st: Stations, t: float, u: float, width: float, height: float,
-		lift: float, half_len: float, half_beam: float, half_h: float) -> PackedVector3Array:
+		lift: float, half_len: float, half_beam: float, half_h: float,
+		cut := false) -> PackedVector3Array:
 	var taper := 1.0 - 0.42 * pow(absf(2.0 * u - 1.0), 2.0)
 	var section := st.at(t)
 	var half_w := half_beam * width * taper
@@ -329,6 +353,14 @@ static func _deck_ring(st: Stations, t: float, u: float, width: float, height: f
 		var y_edge := (section.z + section.y * sqrt(maxf(0.0, 1.0 - ratio * ratio))) * half_h
 		y_shell = minf(y_shell, y_edge - 0.02)
 	var z := (t - 0.5) * 2.0 * half_len
+	if cut:
+		# Половина палубы: от диаметрали к правому борту (сечение надстройки видно).
+		return PackedVector3Array([
+			Vector3(0.0, y_shell, z),
+			Vector3(half_w, y_shell, z),
+			Vector3(half_w, y_top, z),
+			Vector3(0.0, y_top, z),
+		])
 	return PackedVector3Array([
 		Vector3(-half_w, y_shell, z),
 		Vector3(half_w, y_shell, z),
@@ -461,9 +493,14 @@ static func _rod(parent: Node3D, from: Vector3, to: Vector3, radius: float,
 # --- Палубные детали: цистерны, орудия, сетерез, антенна ---
 
 static func _build_fittings(root: Node3D, st: Stations, fit: Dictionary, tower: Dictionary,
-		half_len: float, half_beam: float, half_h: float, deck_top: float, mat: Dictionary) -> void:
+		half_len: float, half_beam: float, half_h: float, deck_top: float, mat: Dictionary,
+		cut := false) -> void:
 	if bool(fit.get("saddle_tanks", true)):
 		for side in [-1.0, 1.0]:
+			# В разрезе снят левый борт — левую цистерну не ставим, иначе она
+			# закрывает вид на отсеки.
+			if cut and side < 0.0:
+				continue
 			_cyl(root, half_beam * 0.22, half_len * 0.88,
 				Vector3(float(side) * half_beam * 0.95, -half_h * 0.15, 0.0),
 				mat["hull"], Vector3(90.0, 0.0, 0.0), 8)
@@ -505,33 +542,49 @@ static func _build_fittings(root: Node3D, st: Stations, fit: Dictionary, tower: 
 # --- Интерьер: отсеки по данным спеки (объёмы и центры берём из физики) ---
 
 static func _build_interior(root: Node3D, spec: SubmarineSpec, _half_len: float,
-		half_beam: float, half_h: float, mat: Dictionary) -> void:
+		half_beam: float, half_h: float, deck_top: float, tower: Dictionary, mat: Dictionary,
+		cut := false) -> void:
 	var comps := spec.compartments
+	if comps.is_empty():
+		return
+	var floor_y := -half_h * 0.42
+	var room_h := half_h * 0.76
+	var inner_len := spec.length_m * 0.84
 	var total := 0.0
 	for comp: Dictionary in comps:
 		total += float(comp.get("volume_m3", 0.0))
-	if comps.is_empty() or total <= 0.0:
+	if total <= 0.0:
 		return
-	var inner_half_w := half_beam * 0.52
-	var floor_y := -half_h * 0.42
-	var ceil_y := half_h * 0.34
-	var room_h := ceil_y - floor_y
-	var inner_len := spec.length_m * 0.82
+	var tower_half_w := maxf(0.7, float(tower.get("width_m", 2.9)) * 0.5 - 0.25)
 	for comp: Dictionary in comps:
-		var share := float(comp.get("volume_m3", 0.0)) / total
-		var room_len := maxf(2.0, inner_len * share)
-		var zc: float = (comp.get("center", Vector3.ZERO) as Vector3).z
-		_room(root, zc, room_len, inner_half_w, floor_y, room_h, mat)
-		_props(root, str(comp.get("id", "")), zc, room_len, inner_half_w, floor_y, room_h, mat)
+		var length := float(comp.get("length_m", 0.0))
+		if length <= 0.0:
+			# Старые спеки без длины: делим интерьер пропорционально объёму.
+			length = maxf(2.0, inner_len * float(comp.get("volume_m3", 20.0)) / total)
+		length = clampf(length, 1.0, inner_len)
+		var level := int(comp.get("level", 0))
+		var fy := floor_y
+		var hw := half_beam * 0.55
+		if level > 0:
+			# Верхний ярус живёт внутри рубки: пол на палубе, ширина по ограждению.
+			fy = deck_top + 0.05
+			hw = tower_half_w
+		var zc := CompartmentCatalog.center_z(comp)
+		zc = clampf(zc, -inner_len * 0.5 + length * 0.5, inner_len * 0.5 - length * 0.5)
+		_room(root, zc, length, hw, fy, room_h, mat, cut)
+		_props(root, comp, zc, length, hw, fy, room_h, mat)
 
 
 static func _room(root: Node3D, zc: float, room_len: float, inner_half_w: float,
-		floor_y: float, room_h: float, mat: Dictionary) -> void:
+		floor_y: float, room_h: float, mat: Dictionary, cut := false) -> void:
 	_box(root, Vector3(inner_half_w * 2.0, 0.08, room_len),
 		Vector3(0.0, floor_y, zc), mat["interior_dark"])
 	_box(root, Vector3(inner_half_w * 2.0, 0.06, room_len),
 		Vector3(0.0, floor_y + room_h, zc), mat["interior"])
 	for side in [-1.0, 1.0]:
+		# В разрезе левый борт отсека снят, иначе он закрывает механизмы.
+		if cut and side < 0.0:
+			continue
 		_box(root, Vector3(0.08, room_h, room_len),
 			Vector3(float(side) * inner_half_w, floor_y + room_h * 0.5, zc), mat["interior"])
 	# Переборки с проходом посередине.
@@ -548,27 +601,165 @@ static func _room(root: Node3D, zc: float, room_len: float, inner_half_w: float,
 			Vector3(0.0, floor_y + 1.7 + lintel_h * 0.5, z_bulk), mat["interior_dark"])
 
 
-static func _props(root: Node3D, id: String, zc: float, room_len: float, inner_half_w: float,
-		floor_y: float, room_h: float, mat: Dictionary) -> void:
-	match id:
-		"control":
-			# Тумба перископа, штурманский стол, маховик.
-			_cyl(root, 0.16, room_h + 1.2, Vector3(0.0, floor_y + (room_h + 1.2) * 0.5, zc - 0.4), mat["brass"])
-			_box(root, Vector3(1.1, 0.8, 1.8), Vector3(-inner_half_w * 0.6, floor_y + 0.4, zc + 0.6), mat["interior_dark"])
-			_cyl(root, 0.32, 0.08, Vector3(inner_half_w * 0.55, floor_y + 1.2, zc), mat["brass"], Vector3(90.0, 0.0, 0.0))
-		"engine":
-			# Два дизеля вдоль борта.
+static func _props(root: Node3D, comp: Dictionary, zc: float, room_len: float, hw: float,
+		fy: float, room_h: float, mat: Dictionary) -> void:
+	var kind := str(comp.get("kind", comp.get("id", "")))
+	var floor := fy + 0.05
+	var dark: Material = mat["interior_dark"]
+	var light: Material = mat["interior"]
+	var brass: Material = mat["brass"]
+	var front := zc - room_len * 0.5
+	var back := zc + room_len * 0.5
+	match kind:
+		"torpedo_bow", "bow":
+			# Четыре аппарата в носовой переборке, стеллаж запасных торпед.
+			for i in 4:
+				var x := -hw * 0.66 + hw * 1.32 * float(i) / 3.0
+				_cyl(root, 0.27, room_len * 0.45, Vector3(x, floor + 0.32, front + room_len * 0.3),
+					dark, Vector3(90.0, 0.0, 0.0), 8)
+			_box(root, Vector3(hw * 1.6, 0.26, room_len * 0.26),
+				Vector3(0.0, floor + 0.13, back - room_len * 0.2), dark)
 			for side in [-1.0, 1.0]:
-				_cyl(root, 0.5, room_len * 0.6, Vector3(float(side) * 0.65, floor_y + 0.75, zc),
-					mat["interior_dark"], Vector3(90.0, 0.0, 0.0), 8)
-		"bow":
-			# Торпедные аппараты.
+				_cyl(root, 0.14, room_len * 0.24, Vector3(float(side) * hw * 0.35, floor + 0.3,
+					back - room_len * 0.2), brass, Vector3(90.0, 0.0, 0.0), 8)
+		"torpedo_stern":
+			# Два кормовых аппарата и ручной привод клапанов.
 			for side in [-1.0, 1.0]:
-				_cyl(root, 0.3, room_len * 0.8, Vector3(float(side) * 0.55, floor_y + 0.65, zc),
-					mat["interior_dark"], Vector3(90.0, 0.0, 0.0), 8)
+				_cyl(root, 0.26, room_len * 0.42, Vector3(float(side) * hw * 0.4, floor + 0.32,
+					back - room_len * 0.26), dark, Vector3(90.0, 0.0, 0.0), 8)
+			_box(root, Vector3(hw * 1.2, 0.3, room_len * 0.2),
+				Vector3(0.0, floor + 0.15, front + room_len * 0.2), dark)
+		"torpedo_storage":
+			# Стеллажи и торпеды на них.
+			for i in 3:
+				_box(root, Vector3(hw * 1.7, 0.07, room_len * 0.86),
+					Vector3(0.0, floor + 0.3 + 0.32 * float(i), zc), dark)
+			for side in [-1.0, 1.0]:
+				_cyl(root, 0.15, room_len * 0.5, Vector3(float(side) * hw * 0.4, floor + 0.42, zc),
+					brass, Vector3(90.0, 0.0, 0.0), 8)
+		"control_room", "control":
+			# Тумба перископа, штурманский стол, маховик, клапанная колонка.
+			_cyl(root, 0.15, room_h * 0.9, Vector3(0.0, fy + room_h * 0.55, front + room_len * 0.35), brass)
+			_box(root, Vector3(hw * 0.85, 0.09, room_len * 0.3),
+				Vector3(-hw * 0.45, floor + 0.9, zc + room_len * 0.12), light)
+			for side in [-1.0, 1.0]:
+				_box(root, Vector3(0.07, 0.9, 0.07), Vector3(-hw * 0.45 + float(side) * hw * 0.35,
+					floor + 0.45, zc + room_len * 0.12), dark)
+			_cyl(root, 0.42, 0.08, Vector3(hw * 0.5, floor + 1.1, front + room_len * 0.5),
+				brass, Vector3(90.0, 0.0, 0.0))
+			_box(root, Vector3(0.12, room_h * 0.55, room_len * 0.42),
+				Vector3(-hw + 0.09, floor + room_h * 0.35, zc), dark)
+		"conning_tower":
+			# Перископы, машинный телеграф, глубомер, переговорная труба.
+			for i in 2:
+				_cyl(root, 0.11, room_h * 1.15, Vector3(-0.45 + 0.9 * float(i), fy + room_h * 0.45,
+					zc - room_len * 0.1), brass)
+			_box(root, Vector3(0.34, 0.5, 0.34), Vector3(0.0, floor + 0.95, zc + room_len * 0.18), light)
+			_cyl(root, 0.16, 0.05, Vector3(0.0, floor + 1.25, zc + room_len * 0.18),
+				light, Vector3(90.0, 0.0, 0.0))
+			_box(root, Vector3(hw * 0.5, 0.45, 0.12), Vector3(-hw * 0.4, floor + 1.15, front + 0.1), dark)
+		"radio_room":
+			# Передатчик, приёмник, шифровальный стол, антенный ввод.
+			_box(root, Vector3(hw * 0.9, 1.2, room_len * 0.34), Vector3(-hw * 0.35, floor + 0.6, zc), dark)
+			_box(root, Vector3(hw * 0.5, 0.3, 0.12), Vector3(-hw * 0.35, floor + 1.2,
+				zc + room_len * 0.2), light)
+			_rod(root, Vector3(-hw * 0.35, floor + 1.35, zc + room_len * 0.2),
+				Vector3(-hw * 0.35, fy + room_h * 0.9, zc + room_len * 0.2), 0.02, brass)
+			_box(root, Vector3(hw * 0.45, 0.75, room_len * 0.3), Vector3(hw * 0.45, floor + 0.38,
+				zc + room_len * 0.1), light)
+		"sonar_room":
+			# Гидрофонный купол, пульт, шумопеленгатор.
+			_cyl(root, 0.36, 0.3, Vector3(0.0, floor + 0.15, zc), dark, Vector3.ZERO, 12)
+			_box(root, Vector3(hw * 0.6, 0.9, room_len * 0.3), Vector3(-hw * 0.4, floor + 0.45,
+				zc + room_len * 0.2), dark)
+			_cyl(root, 0.09, 0.9, Vector3(-hw * 0.2, floor + 1.0, zc + room_len * 0.2),
+				brass, Vector3(0.0, 0.0, 90.0))
+		"captain_cabin":
+			# Койка, откидной стол, сейф с картами.
+			_box(root, Vector3(hw * 0.62, 0.3, room_len * 0.6), Vector3(-hw * 0.6, floor + 0.4, zc), light)
+			_box(root, Vector3(hw * 0.62, 0.16, room_len * 0.6), Vector3(-hw * 0.6, floor + 0.7, zc - 0.02), dark)
+			_box(root, Vector3(hw * 0.7, 0.07, room_len * 0.28), Vector3(hw * 0.4, floor + 0.75,
+				zc + room_len * 0.2), dark)
+			_box(root, Vector3(0.3, 0.35, 0.3), Vector3(hw * 0.55, floor + 0.2, zc - room_len * 0.25), dark)
+		"officer_cabin":
+			# Две койки в два яруса и общий стол.
+			for i in 2:
+				var z := zc - room_len * 0.22 + room_len * 0.44 * float(i)
+				_box(root, Vector3(hw * 0.6, 0.22, room_len * 0.4),
+					Vector3(-hw * 0.6, floor + 0.35 + 0.5 * float(i), z), light)
+				_box(root, Vector3(hw * 0.6, 0.12, room_len * 0.4),
+					Vector3(-hw * 0.6, floor + 0.58 + 0.5 * float(i), z), dark)
+			_box(root, Vector3(hw * 0.6, 0.07, room_len * 0.3), Vector3(hw * 0.4, floor + 0.75, zc), dark)
+		"crew_berth":
+			# Подвесные койки вдоль борта, стол, рундуки.
+			for i in 3:
+				var z := zc - room_len * 0.28 + room_len * 0.28 * float(i)
+				_rod(root, Vector3(-hw * 0.9, floor + 1.0, z), Vector3(hw * 0.9, floor + 1.0, z), 0.03, light)
+				_box(root, Vector3(hw * 1.7, 0.12, room_len * 0.2), Vector3(0.0, floor + 0.98, z), dark)
+			_box(root, Vector3(hw * 0.8, 0.07, room_len * 0.5), Vector3(0.0, floor + 0.72, zc), dark)
+		"galley":
+			# Плита с баками и мойка.
+			_box(root, Vector3(hw * 0.9, 0.8, room_len * 0.4), Vector3(-hw * 0.4, floor + 0.4, zc), dark)
+			_cyl(root, 0.18, 0.2, Vector3(-hw * 0.55, floor + 0.9, zc - room_len * 0.1), brass, Vector3.ZERO, 8)
+			_cyl(root, 0.14, 0.16, Vector3(-hw * 0.2, floor + 0.88, zc - room_len * 0.1), brass, Vector3.ZERO, 8)
+			_box(root, Vector3(hw * 0.6, 0.2, room_len * 0.3), Vector3(hw * 0.45, floor + 0.9,
+				zc + room_len * 0.15), light)
+		"head":
+			# Гальюн, умывальник, шкафчик.
+			_box(root, Vector3(0.45, 0.45, 0.5), Vector3(-hw * 0.4, floor + 0.22, zc), light)
+			_box(root, Vector3(0.14, 0.5, 0.5), Vector3(-hw * 0.4, floor + 0.7, zc - 0.2), dark)
+			_box(root, Vector3(0.5, 0.1, 0.4), Vector3(hw * 0.5, floor + 0.85, zc), light)
+		"provision":
+			# Стеллажи с провизией.
+			for i in 3:
+				_box(root, Vector3(hw * 1.6, 0.07, room_len * 0.8),
+					Vector3(0.0, floor + 0.3 + 0.35 * float(i), zc), dark)
+			for i in 2:
+				_box(root, Vector3(0.35, 0.28, 0.4), Vector3(-hw * 0.5 + hw * float(i), floor + 0.5, zc), light)
+		"battery_room":
+			# Ряды элементов вдоль бортов и вентиляционная труба.
+			for side in [-1.0, 1.0]:
+				for i in 4:
+					var z := zc - room_len * 0.3 + room_len * 0.2 * float(i)
+					_box(root, Vector3(hw * 0.5, 0.55, room_len * 0.17),
+						Vector3(float(side) * hw * 0.55, floor + 0.28, z), dark)
+			_cyl(root, 0.05, room_h * 0.7, Vector3(0.0, floor + room_h * 0.35, zc), brass)
+		"engine_room", "engine":
+			# Два дизеля с головками и клапанная колонка.
+			for side in [-1.0, 1.0]:
+				_cyl(root, 0.46, room_len * 0.62, Vector3(float(side) * hw * 0.4, floor + 0.7, zc),
+					dark, Vector3(90.0, 0.0, 0.0), 8)
+				_box(root, Vector3(0.5, 0.5, room_len * 0.5),
+					Vector3(float(side) * hw * 0.4, floor + 1.5, zc), light)
+			_box(root, Vector3(0.12, room_h * 0.6, room_len * 0.3),
+				Vector3(hw - 0.09, floor + room_h * 0.35, front + room_len * 0.3), dark)
+		"motor_room":
+			# Гребные электромоторы и распределительный щит.
+			for side in [-1.0, 1.0]:
+				_cyl(root, 0.44, room_len * 0.5, Vector3(float(side) * hw * 0.42, floor + 0.62, zc),
+					light, Vector3(90.0, 0.0, 0.0), 10)
+			_box(root, Vector3(0.14, room_h * 0.55, room_len * 0.34),
+				Vector3(-hw + 0.1, floor + room_h * 0.32, zc + room_len * 0.2), dark)
+		"pump_room":
+			# Трюмные помпы и компрессор высокого давления.
+			for i in 2:
+				_cyl(root, 0.24, 0.7, Vector3(-hw * 0.5 + hw * 0.9 * float(i), floor + 0.35,
+					zc - room_len * 0.15), dark, Vector3.ZERO, 8)
+			_cyl(root, 0.3, 1.1, Vector3(0.0, floor + 0.55, zc + room_len * 0.25),
+				light, Vector3(0.0, 0.0, 90.0), 8)
+		"maneuver_room":
+			# Рулевая машина и тяги к кормовым рулям.
+			_cyl(root, 0.3, 0.9, Vector3(0.0, floor + 0.45, zc), dark, Vector3.ZERO, 8)
+			for side in [-1.0, 1.0]:
+				_rod(root, Vector3(float(side) * 0.3, floor + 0.6, zc),
+					Vector3(float(side) * 0.5, floor + 0.6, back + 1.2), 0.06, brass)
+		"air_lock":
+			# Шлюзовая камера.
+			_cyl(root, hw * 0.55, room_len * 0.8, Vector3(0.0, floor + 0.55, zc),
+				light, Vector3(90.0, 0.0, 0.0), 12)
 		_:
-			_box(root, Vector3(inner_half_w * 0.8, 0.5, room_len * 0.4),
-				Vector3(0.0, floor_y + 0.25, zc), mat["interior_dark"])
+			_box(root, Vector3(hw * 1.4, 0.45, room_len * 0.35),
+				Vector3(0.0, floor + 0.22, zc), dark)
 
 
 # --- Ходовые части: винт, кормовые рули, вертикальный руль ---
@@ -679,6 +870,8 @@ static func metrics(spec: SubmarineSpec, density := 1025.0) -> Dictionary:
 	var displacement := density * spec.volume_m3
 	var neutral := spec.neutral_ballast_m3(density)
 	var tanks := spec.total_tank_volume_m3()
+	var comp_volume := CompartmentCatalog.total_volume(spec.compartments)
+	var comp_length := CompartmentCatalog.total_length(spec.compartments)
 	return {
 		"displacement_t": displacement / 1000.0,
 		"reserve_t": (displacement - spec.dry_mass_kg) / 1000.0,
@@ -686,4 +879,10 @@ static func metrics(spec: SubmarineSpec, density := 1025.0) -> Dictionary:
 		"tanks_m3": tanks,
 		"tanks_ok": tanks >= neutral - 0.5,
 		"triangles": triangle_estimate(spec),
+		"comps": spec.compartments.size(),
+		"comp_volume_m3": comp_volume,
+		"comp_length_m": comp_length,
+		# Интерьер занимает ~84 % длины корпуса: если отсеки не влезают, они налезут друг на друга.
+		"comp_fits": comp_length <= spec.length_m * 0.88,
+		"crew": CompartmentCatalog.total_crew(spec.compartments),
 	}
