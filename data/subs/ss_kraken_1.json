@@ -1,0 +1,70 @@
+{
+  "id": "ss_kraken_1",
+  "display_name": "ПЛ «Кракен», серия I",
+  "role": "подводный рейдер",
+  "_comment": "Все величины в СИ. Единицы: м, кг, Н, м3, рад. Лодка описана данными, а не кодом: см. docs/DESIGN.md",
+  "hull": {
+    "length_m": 52.0,
+    "beam_m": 6.4,
+    "height_m": 7.0,
+    "volume_m3": 690.0,
+    "dry_mass_kg": 640000.0,
+    "crush_depth_m": 180.0,
+    "slices": 28
+  },
+  "hydrodynamics": {
+    "drag_forward": 2400.0,
+    "drag_lateral": 60000.0,
+    "drag_vertical": 45000.0,
+    "damping_pitch": 4000000.0,
+    "damping_yaw": 6000000.0,
+    "damping_roll": 3000000.0,
+    "metacentric_height_m": 1.2
+  },
+  "propulsion": {
+    "max_thrust_n": 120000.0,
+    "spool_time_s": 4.5,
+    "max_reverse_fraction": 0.45,
+    "center": [0.0, 0.0, 24.0]
+  },
+  "planes": {
+    "area_m2": 6.0,
+    "max_angle_deg": 25.0,
+    "authority": 1.0,
+    "center": [0.0, 0.0, 22.0]
+  },
+  "rudder": {
+    "area_m2": 5.0,
+    "max_angle_deg": 30.0,
+    "authority": 1.0,
+    "center": [0.0, 0.0, 22.0]
+  },
+  "ballast": {
+    "vent_m3s": 12.0,
+    "blow_m3s": 9.0,
+    "trim_pump_m3s": 0.2,
+    "air_capacity": 100.0,
+    "air_per_m3": 0.45,
+    "tanks": [
+      { "id": "mb_fore", "volume_m3": 20.0, "center": [0.0, -0.3, -14.0] },
+      { "id": "mb_aft", "volume_m3": 20.0, "center": [0.0, -0.3, 14.0] },
+      { "id": "mb_center", "volume_m3": 24.0, "center": [0.0, -0.6, 0.0] },
+      { "id": "trim", "volume_m3": 4.0, "center": [0.0, -0.2, 0.0] }
+    ]
+  },
+  "compartments": [
+    { "id": "bow", "name": "Носовой отсек", "volume_m3": 40.0, "center": [0.0, -0.5, -18.0] },
+    { "id": "control", "name": "Центральный пост", "volume_m3": 30.0, "center": [0.0, 0.5, -2.0] },
+    { "id": "engine", "name": "Машинное отделение", "volume_m3": 45.0, "center": [0.0, -0.5, 18.0] }
+  ],
+  "autopilot": {
+    "depth_rate_gain": 0.06,
+    "max_climb_rate_mps": 1.0,
+    "pitch_gain_deg": 15.0,
+    "max_pitch_deg": 12.0,
+    "pitch_kp": 0.16,
+    "pitch_kd": 0.05,
+    "heading_kp": 1.6,
+    "heading_kd": 2.0
+  }
+}
