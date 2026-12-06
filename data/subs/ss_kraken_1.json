@@ -14,6 +14,7 @@
   },
   "geometry": {
     "_comment": "Чертёж корпуса: шпангоуты t=0(нос)..1(корма), w/h — доли полуширины/полувысоты, y — сдвиг сечения. Палуба и рубка в метрах. Интерьер строится по compartments.",
+    "ring_power": 4.0,
     "stations": [
       { "t": 0.000, "w": 0.10, "h": 0.12, "y": 0.10 },
       { "t": 0.040, "w": 0.36, "h": 0.40, "y": 0.05 },
@@ -37,7 +38,8 @@
       "periscopes": 2,
       "net_cutter": true,
       "railings": true,
-      "wire": true
+      "wire": true,
+      "era_details": true
     }
   },
   "hydrodynamics": {

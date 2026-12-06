@@ -1,0 +1,103 @@
+{
+  "id": "delfin_1903",
+  "display_name": "«Дельфин» (1903)",
+  "role": "подводная лодка",
+  "_comment": "Русский «Дельфин»: 19.6 x 3.35 x 3.4 м, 113 т, бензиновый мотор 300 л.с., один 457-мм аппарат, экипаж 22. Малая лодка — один ярус, тесные отсеки.",
+  "hull": {
+    "length_m": 19.6,
+    "beam_m": 3.35,
+    "height_m": 3.4,
+    "volume_m3": 115.0,
+    "dry_mass_kg": 80000.0,
+    "crush_depth_m": 50.0,
+    "slices": 20
+  },
+  "geometry": {
+    "ring_power": 4.0,
+    "stations": [
+      { "t": 0.000, "w": 0.10, "h": 0.34, "y": 0.30 },
+      { "t": 0.030, "w": 0.34, "h": 0.64, "y": 0.18 },
+      { "t": 0.090, "w": 0.64, "h": 0.86, "y": 0.06 },
+      { "t": 0.180, "w": 0.88, "h": 0.97, "y": 0.01 },
+      { "t": 0.300, "w": 1.00, "h": 1.00, "y": 0.00 },
+      { "t": 0.700, "w": 1.00, "h": 1.00, "y": 0.00 },
+      { "t": 0.800, "w": 0.90, "h": 0.94, "y": 0.02 },
+      { "t": 0.890, "w": 0.66, "h": 0.76, "y": 0.08 },
+      { "t": 0.950, "w": 0.40, "h": 0.52, "y": 0.14 },
+      { "t": 1.000, "w": 0.16, "h": 0.26, "y": 0.22 }
+    ],
+    "deck": { "t0": 0.14, "t1": 0.88, "width": 0.88, "height": 0.50, "lift": 0.02 },
+    "tower": { "t": 0.45, "length_m": 2.8, "width_m": 1.8, "height_m": 2.2 },
+    "fittings": {
+      "saddle_tanks": false,
+      "deck_gun": false,
+      "aa_gun": false,
+      "periscopes": 2,
+      "net_cutter": false,
+      "railings": true,
+      "wire": true,
+      "era_details": true
+    }
+  },
+  "hydrodynamics": {
+    "drag_forward": 1200.0,
+    "drag_lateral": 18000.0,
+    "drag_vertical": 15000.0,
+    "damping_pitch": 350000.0,
+    "damping_yaw": 500000.0,
+    "damping_roll": 300000.0,
+    "metacentric_height_m": 0.8
+  },
+  "propulsion": {
+    "max_thrust_n": 20000.0,
+    "spool_time_s": 4.0,
+    "max_reverse_fraction": 0.4,
+    "center": [0.0, 0.0, 8.6]
+  },
+  "planes": {
+    "area_m2": 1.2,
+    "max_angle_deg": 20.0,
+    "authority": 0.85,
+    "center": [0.0, 0.0, 8.0]
+  },
+  "rudder": {
+    "area_m2": 1.0,
+    "max_angle_deg": 26.0,
+    "authority": 0.85,
+    "center": [0.0, 0.0, 8.0]
+  },
+  "ballast": {
+    "vent_m3s": 4.5,
+    "blow_m3s": 4.0,
+    "trim_pump_m3s": 0.08,
+    "air_capacity": 30.0,
+    "air_per_m3": 0.4,
+    "tanks": [
+      { "id": "mb_fore", "volume_m3": 12.0, "center": [0.0, -0.3, -5.0] },
+      { "id": "mb_aft", "volume_m3": 12.0, "center": [0.0, -0.3, 5.0] },
+      { "id": "mb_center", "volume_m3": 12.0, "center": [0.0, -0.5, 0.0] },
+      { "id": "trim", "volume_m3": 1.5, "center": [0.0, -0.2, 0.0] }
+    ]
+  },
+  "compartments": [
+    { "id": "bow", "kind": "torpedo_bow", "name": "Носовой торпедный отсек", "volume_m3": 20.0, "length_m": 2.8, "level": 0, "center": [0.0, -0.4, -6.4] },
+    { "id": "battery", "kind": "battery_room", "name": "Аккумуляторная яма", "volume_m3": 16.0, "length_m": 2.2, "level": 0, "center": [0.0, -0.4, -3.9] },
+    { "id": "control", "kind": "control_room", "name": "Центральный пост", "volume_m3": 18.0, "length_m": 2.6, "level": 0, "center": [0.0, 0.0, -1.5] },
+    { "id": "tower", "kind": "conning_tower", "name": "Боевая рубка", "volume_m3": 8.0, "length_m": 2.2, "level": 1, "center": [0.0, 0.5, -1.2] },
+    { "id": "captain", "kind": "captain_cabin", "name": "Каюта командира", "volume_m3": 5.0, "length_m": 1.6, "level": 0, "center": [0.0, 0.0, 0.9] },
+    { "id": "crew", "kind": "crew_berth", "name": "Кубрик команды", "volume_m3": 12.0, "length_m": 2.2, "level": 0, "center": [0.0, 0.0, 2.8] },
+    { "id": "galley", "kind": "galley", "name": "Камбуз", "volume_m3": 5.0, "length_m": 1.2, "level": 0, "center": [0.0, 0.0, 4.5] },
+    { "id": "engine", "kind": "engine_room", "name": "Дизельное отделение", "volume_m3": 20.0, "length_m": 2.4, "level": 0, "center": [0.0, -0.4, 6.3] },
+    { "id": "motor", "kind": "motor_room", "name": "Электромоторное отделение", "volume_m3": 12.0, "length_m": 1.8, "level": 0, "center": [0.0, -0.4, 8.4] }
+  ],
+  "autopilot": {
+    "depth_rate_gain": 0.08,
+    "max_climb_rate_mps": 0.7,
+    "pitch_gain_deg": 12.0,
+    "max_pitch_deg": 9.0,
+    "pitch_kp": 0.2,
+    "pitch_kd": 0.06,
+    "heading_kp": 2.0,
+    "heading_kd": 2.4
+  }
+}

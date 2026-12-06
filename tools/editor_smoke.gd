@@ -54,8 +54,27 @@ func _run() -> void:
 	editor._toggle_layer("interior")
 
 	editor._fit_camera()
-	_check(absf(editor._dist - clampf(editor._spec.length_m * 1.55, 20.0, 260.0)) < 0.01,
+	_check(absf(editor._dist - clampf(editor._spec.length_m * 1.55, 12.0, 1200.0)) < 0.01,
 		"F вписывает кадр: %.0f м" % editor._dist)
+
+	# Точки правки: маркеры на модели и захват кликом по экранной проекции.
+	_check(editor._handles.size() >= 5, "на модели 5 точек правки размеров")
+	var plus: MeshInstance3D = editor._handles.get("length_plus", null)
+	if plus != null:
+		var screen: Vector2 = (editor._camera as Camera3D).unproject_position(plus.global_position)
+		_check(editor._try_grab_handle(screen), "клик по точке «корма» захватывает её")
+		_check(editor._handle_drag == "length_plus"
+			and absf(editor._handle_value - editor._spec.length_m) < 0.01,
+			"хэндл помнит длину: %.1f м" % editor._handle_value)
+		editor._handle_drag = ""
+	else:
+		_check(false, "хэндл «корма» есть на модели")
+
+	# Отчёт раскладки: у открытой лодки отсеки обязаны влезать.
+	_check(bool(editor._layout.get("fits", false)),
+		"раскладка отсеков: %.1f из %.1f м, ярусов %d" % [
+			float(editor._layout.get("used_m", 0.0)), float(editor._layout.get("capacity_m", 0.0)),
+			int(editor._layout.get("levels", 0))])
 
 	# Отсеки правим на копии, чтобы не трогать data/subs.
 	var copy := "user://smoke_boat.json"
@@ -80,4 +99,14 @@ func _run() -> void:
 
 	editor._remove_compartment((editor._data["compartments"] as Array).size() - 1)
 	_check((editor._data["compartments"] as Array).size() == before, "✕ убирает отсек")
+
+	# Переполнение: добавляем 20 камбузов, редактор должен предложить убрать лишние.
+	for i in 20:
+		editor._add_compartment("galley")
+	_check(not bool(editor._layout.get("fits", true)), "переполнение видно в отчёте")
+	var packed_count: int = (editor._data["compartments"] as Array).size()
+	editor._remove_blocked()
+	_check(bool(editor._layout.get("fits", true))
+		and (editor._data["compartments"] as Array).size() < packed_count,
+		"«убрать не влезающие» удаляет лишние отсеки")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(copy))

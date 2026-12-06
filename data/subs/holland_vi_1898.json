@@ -1,0 +1,103 @@
+{
+  "id": "holland_vi_1898",
+  "display_name": "Holland VI (1898)",
+  "role": "опытная подводная лодка",
+  "_comment": "Прототип Дж. Холланда: 16.4 x 3.1 x 3.2 м, 64 т, один 457-мм аппарат, бензиновый мотор и электромотор. Обводы — округлый нос, цилиндрическая середина, сужающаяся корма.",
+  "hull": {
+    "length_m": 16.4,
+    "beam_m": 3.1,
+    "height_m": 3.2,
+    "volume_m3": 64.0,
+    "dry_mass_kg": 45000.0,
+    "crush_depth_m": 60.0,
+    "slices": 18
+  },
+  "geometry": {
+    "ring_power": 3.0,
+    "stations": [
+      { "t": 0.000, "w": 0.28, "h": 0.52, "y": 0.10 },
+      { "t": 0.060, "w": 0.58, "h": 0.76, "y": 0.05 },
+      { "t": 0.150, "w": 0.82, "h": 0.92, "y": 0.01 },
+      { "t": 0.250, "w": 0.96, "h": 1.00, "y": 0.00 },
+      { "t": 0.400, "w": 1.00, "h": 1.00, "y": 0.00 },
+      { "t": 0.700, "w": 1.00, "h": 1.00, "y": 0.00 },
+      { "t": 0.800, "w": 0.94, "h": 0.96, "y": 0.01 },
+      { "t": 0.880, "w": 0.78, "h": 0.84, "y": 0.04 },
+      { "t": 0.940, "w": 0.52, "h": 0.62, "y": 0.08 },
+      { "t": 0.980, "w": 0.30, "h": 0.40, "y": 0.12 },
+      { "t": 1.000, "w": 0.16, "h": 0.24, "y": 0.16 }
+    ],
+    "deck": { "t0": 0.16, "t1": 0.84, "width": 0.86, "height": 0.55, "lift": 0.02 },
+    "tower": { "t": 0.46, "length_m": 2.4, "width_m": 1.5, "height_m": 1.7 },
+    "fittings": {
+      "saddle_tanks": false,
+      "deck_gun": false,
+      "aa_gun": false,
+      "periscopes": 1,
+      "net_cutter": false,
+      "railings": true,
+      "wire": true,
+      "era_details": true
+    }
+  },
+  "hydrodynamics": {
+    "drag_forward": 900.0,
+    "drag_lateral": 12000.0,
+    "drag_vertical": 10000.0,
+    "damping_pitch": 200000.0,
+    "damping_yaw": 300000.0,
+    "damping_roll": 150000.0,
+    "metacentric_height_m": 0.7
+  },
+  "propulsion": {
+    "max_thrust_n": 6000.0,
+    "spool_time_s": 3.0,
+    "max_reverse_fraction": 0.4,
+    "center": [0.0, 0.0, 7.4]
+  },
+  "planes": {
+    "area_m2": 0.8,
+    "max_angle_deg": 20.0,
+    "authority": 0.8,
+    "center": [0.0, 0.0, 6.6]
+  },
+  "rudder": {
+    "area_m2": 0.7,
+    "max_angle_deg": 25.0,
+    "authority": 0.8,
+    "center": [0.0, 0.0, 6.6]
+  },
+  "ballast": {
+    "vent_m3s": 3.0,
+    "blow_m3s": 2.5,
+    "trim_pump_m3s": 0.05,
+    "air_capacity": 20.0,
+    "air_per_m3": 0.4,
+    "tanks": [
+      { "id": "mb_fore", "volume_m3": 7.0, "center": [0.0, -0.3, -4.0] },
+      { "id": "mb_aft", "volume_m3": 7.0, "center": [0.0, -0.3, 4.0] },
+      { "id": "mb_center", "volume_m3": 7.0, "center": [0.0, -0.5, 0.0] },
+      { "id": "trim", "volume_m3": 1.5, "center": [0.0, -0.2, 0.0] }
+    ]
+  },
+  "compartments": [
+    { "id": "bow", "kind": "torpedo_bow", "name": "Носовой торпедный отсек", "volume_m3": 12.0, "length_m": 2.4, "level": 0, "center": [0.0, -0.4, -5.2] },
+    { "id": "control", "kind": "control_room", "name": "Центральный пост", "volume_m3": 10.0, "length_m": 2.0, "level": 0, "center": [0.0, 0.0, -2.4] },
+    { "id": "tower", "kind": "conning_tower", "name": "Боевая рубка", "volume_m3": 6.0, "length_m": 2.0, "level": 1, "center": [0.0, 0.5, -2.0] },
+    { "id": "battery", "kind": "battery_room", "name": "Аккумуляторная яма", "volume_m3": 10.0, "length_m": 1.8, "level": 0, "center": [0.0, -0.4, -0.6] },
+    { "id": "captain", "kind": "captain_cabin", "name": "Каюта командира", "volume_m3": 4.0, "length_m": 1.4, "level": 0, "center": [0.0, 0.0, 1.0] },
+    { "id": "crew", "kind": "crew_berth", "name": "Кубрик команды", "volume_m3": 8.0, "length_m": 1.8, "level": 0, "center": [0.0, 0.0, 2.4] },
+    { "id": "engine", "kind": "engine_room", "name": "Дизельное отделение", "volume_m3": 10.0, "length_m": 2.0, "level": 0, "center": [0.0, -0.4, 4.0] },
+    { "id": "motor", "kind": "motor_room", "name": "Электромоторное отделение", "volume_m3": 8.0, "length_m": 1.6, "level": 0, "center": [0.0, -0.4, 5.8] }
+  ],
+  "autopilot": {
+    "depth_rate_gain": 0.08,
+    "max_climb_rate_mps": 0.6,
+    "pitch_gain_deg": 12.0,
+    "max_pitch_deg": 8.0,
+    "pitch_kp": 0.2,
+    "pitch_kd": 0.06,
+    "heading_kp": 2.0,
+    "heading_kd": 2.4
+  }
+}

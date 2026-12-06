@@ -13,6 +13,7 @@
     "slices": 32
   },
   "geometry": {
+    "ring_power": 4.0,
     "stations": [
       { "t": 0.000, "w": 0.08, "h": 0.10, "y": 0.10 },
       { "t": 0.030, "w": 0.32, "h": 0.36, "y": 0.05 },
@@ -36,7 +37,8 @@
       "periscopes": 2,
       "net_cutter": true,
       "railings": true,
-      "wire": true
+      "wire": true,
+      "era_details": true
     }
   },
   "hydrodynamics": {

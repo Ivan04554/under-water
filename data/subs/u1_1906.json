@@ -1,0 +1,105 @@
+{
+  "id": "u1_1906",
+  "display_name": "U-1 (1906)",
+  "role": "подводная лодка",
+  "_comment": "Германская U-1: 42.4 x 3.75 x 3.65 м, 155 т, керосиновый двигатель 200 л.с. и электромотор, два 450-мм аппарата. Плоская палуба, почти вертикальные борта, заострённые штевни.",
+  "hull": {
+    "length_m": 42.4,
+    "beam_m": 3.75,
+    "height_m": 3.65,
+    "volume_m3": 170.0,
+    "dry_mass_kg": 110000.0,
+    "crush_depth_m": 50.0,
+    "slices": 26
+  },
+  "geometry": {
+    "ring_power": 4.5,
+    "stations": [
+      { "t": 0.000, "w": 0.08, "h": 0.30, "y": 0.35 },
+      { "t": 0.020, "w": 0.30, "h": 0.62, "y": 0.22 },
+      { "t": 0.080, "w": 0.62, "h": 0.86, "y": 0.08 },
+      { "t": 0.180, "w": 0.86, "h": 0.97, "y": 0.02 },
+      { "t": 0.300, "w": 0.98, "h": 1.00, "y": 0.00 },
+      { "t": 0.700, "w": 1.00, "h": 1.00, "y": 0.00 },
+      { "t": 0.820, "w": 0.92, "h": 0.95, "y": 0.02 },
+      { "t": 0.910, "w": 0.62, "h": 0.72, "y": 0.10 },
+      { "t": 0.970, "w": 0.32, "h": 0.42, "y": 0.18 },
+      { "t": 1.000, "w": 0.10, "h": 0.18, "y": 0.26 }
+    ],
+    "deck": { "t0": 0.12, "t1": 0.90, "width": 0.90, "height": 0.50, "lift": 0.02 },
+    "tower": { "t": 0.44, "length_m": 4.0, "width_m": 2.2, "height_m": 2.6 },
+    "fittings": {
+      "saddle_tanks": true,
+      "deck_gun": false,
+      "aa_gun": false,
+      "periscopes": 2,
+      "net_cutter": false,
+      "railings": true,
+      "wire": true,
+      "era_details": true
+    }
+  },
+  "hydrodynamics": {
+    "drag_forward": 1800.0,
+    "drag_lateral": 30000.0,
+    "drag_vertical": 24000.0,
+    "damping_pitch": 900000.0,
+    "damping_yaw": 1200000.0,
+    "damping_roll": 800000.0,
+    "metacentric_height_m": 0.9
+  },
+  "propulsion": {
+    "max_thrust_n": 25000.0,
+    "spool_time_s": 5.0,
+    "max_reverse_fraction": 0.4,
+    "center": [0.0, 0.0, 19.0]
+  },
+  "planes": {
+    "area_m2": 2.0,
+    "max_angle_deg": 22.0,
+    "authority": 0.9,
+    "center": [0.0, 0.0, 17.5]
+  },
+  "rudder": {
+    "area_m2": 1.5,
+    "max_angle_deg": 28.0,
+    "authority": 0.9,
+    "center": [0.0, 0.0, 17.5]
+  },
+  "ballast": {
+    "vent_m3s": 6.0,
+    "blow_m3s": 5.0,
+    "trim_pump_m3s": 0.1,
+    "air_capacity": 45.0,
+    "air_per_m3": 0.4,
+    "tanks": [
+      { "id": "mb_fore", "volume_m3": 20.0, "center": [0.0, -0.3, -11.0] },
+      { "id": "mb_aft", "volume_m3": 20.0, "center": [0.0, -0.3, 11.0] },
+      { "id": "mb_center", "volume_m3": 20.0, "center": [0.0, -0.5, 0.0] },
+      { "id": "trim", "volume_m3": 3.0, "center": [0.0, -0.2, 0.0] }
+    ]
+  },
+  "compartments": [
+    { "id": "bow", "kind": "torpedo_bow", "name": "Носовой торпедный отсек", "volume_m3": 40.0, "length_m": 4.5, "level": 0, "center": [0.0, -0.4, -14.5] },
+    { "id": "battery", "kind": "battery_room", "name": "Аккумуляторная яма", "volume_m3": 26.0, "length_m": 3.5, "level": 0, "center": [0.0, -0.4, -10.5] },
+    { "id": "control", "kind": "control_room", "name": "Центральный пост", "volume_m3": 30.0, "length_m": 4.0, "level": 0, "center": [0.0, 0.0, -6.8] },
+    { "id": "tower", "kind": "conning_tower", "name": "Боевая рубка", "volume_m3": 12.0, "length_m": 3.0, "level": 1, "center": [0.0, 0.5, -6.0] },
+    { "id": "captain", "kind": "captain_cabin", "name": "Каюта командира", "volume_m3": 6.0, "length_m": 2.0, "level": 0, "center": [0.0, 0.0, -3.6] },
+    { "id": "crew", "kind": "crew_berth", "name": "Кубрик команды", "volume_m3": 14.0, "length_m": 3.0, "level": 0, "center": [0.0, 0.0, -1.0] },
+    { "id": "galley", "kind": "galley", "name": "Камбуз", "volume_m3": 6.0, "length_m": 1.5, "level": 0, "center": [0.0, 0.0, 1.6] },
+    { "id": "engine", "kind": "engine_room", "name": "Дизельное отделение", "volume_m3": 42.0, "length_m": 5.0, "level": 0, "center": [0.0, -0.4, 4.8] },
+    { "id": "motor", "kind": "motor_room", "name": "Электромоторное отделение", "volume_m3": 28.0, "length_m": 4.0, "level": 0, "center": [0.0, -0.4, 9.4] },
+    { "id": "pump", "kind": "pump_room", "name": "Трюмные насосы", "volume_m3": 10.0, "length_m": 2.0, "level": 0, "center": [0.0, -0.4, 12.4] },
+    { "id": "stern", "kind": "torpedo_stern", "name": "Кормовой торпедный отсек", "volume_m3": 18.0, "length_m": 1.5, "level": 0, "center": [0.0, -0.4, 14.5] }
+  ],
+  "autopilot": {
+    "depth_rate_gain": 0.07,
+    "max_climb_rate_mps": 0.9,
+    "pitch_gain_deg": 14.0,
+    "max_pitch_deg": 10.0,
+    "pitch_kp": 0.18,
+    "pitch_kd": 0.05,
+    "heading_kp": 1.8,
+    "heading_kd": 2.2
+  }
+}

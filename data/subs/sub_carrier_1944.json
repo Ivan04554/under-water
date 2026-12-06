@@ -1,0 +1,465 @@
+{
+  "id": "sub_carrier_1944",
+  "display_name": "ПЛ-матка «Кракен-мать» (1944)",
+  "role": "подводный авианосец",
+  "_comment": "Большая лодка-матка в духе I-400: 122 x 12 x 12 м, 5200 т, три яруса, ангар на самолёт-разведчик, мастерская, запас торпед. Демонстрирует многоэтажность и большие габариты.",
+  "hull": {
+    "length_m": 122.0,
+    "beam_m": 12.0,
+    "height_m": 12.0,
+    "volume_m3": 5900.0,
+    "dry_mass_kg": 4300000.0,
+    "crush_depth_m": 100.0,
+    "slices": 44
+  },
+  "geometry": {
+    "ring_power": 4.0,
+    "stations": [
+      {
+        "t": 0.0,
+        "w": 0.1,
+        "h": 0.3,
+        "y": 0.28
+      },
+      {
+        "t": 0.025,
+        "w": 0.34,
+        "h": 0.6,
+        "y": 0.16
+      },
+      {
+        "t": 0.08,
+        "w": 0.64,
+        "h": 0.84,
+        "y": 0.05
+      },
+      {
+        "t": 0.16,
+        "w": 0.88,
+        "h": 0.96,
+        "y": 0.01
+      },
+      {
+        "t": 0.28,
+        "w": 1.0,
+        "h": 1.0,
+        "y": 0.0
+      },
+      {
+        "t": 0.72,
+        "w": 1.0,
+        "h": 1.0,
+        "y": 0.0
+      },
+      {
+        "t": 0.84,
+        "w": 0.94,
+        "h": 0.96,
+        "y": 0.02
+      },
+      {
+        "t": 0.92,
+        "w": 0.7,
+        "h": 0.78,
+        "y": 0.08
+      },
+      {
+        "t": 0.97,
+        "w": 0.4,
+        "h": 0.5,
+        "y": 0.16
+      },
+      {
+        "t": 1.0,
+        "w": 0.14,
+        "h": 0.24,
+        "y": 0.24
+      }
+    ],
+    "deck": {
+      "t0": 0.1,
+      "t1": 0.9,
+      "width": 0.94,
+      "height": 0.6,
+      "lift": 0.03
+    },
+    "tower": {
+      "t": 0.42,
+      "length_m": 20.0,
+      "width_m": 6.0,
+      "height_m": 8.0
+    },
+    "fittings": {
+      "saddle_tanks": true,
+      "deck_gun": true,
+      "deck_gun_t": 0.24,
+      "aa_gun": true,
+      "periscopes": 3,
+      "net_cutter": false,
+      "railings": true,
+      "wire": true,
+      "era_details": true
+    }
+  },
+  "hydrodynamics": {
+    "drag_forward": 9000.0,
+    "drag_lateral": 260000.0,
+    "drag_vertical": 220000.0,
+    "damping_pitch": 26000000.0,
+    "damping_yaw": 38000000.0,
+    "damping_roll": 18000000.0,
+    "metacentric_height_m": 1.8
+  },
+  "propulsion": {
+    "max_thrust_n": 620000.0,
+    "spool_time_s": 8.0,
+    "max_reverse_fraction": 0.4,
+    "center": [
+      0.0,
+      0.0,
+      54.0
+    ]
+  },
+  "planes": {
+    "area_m2": 34.0,
+    "max_angle_deg": 18.0,
+    "authority": 1.0,
+    "center": [
+      0.0,
+      0.0,
+      52.0
+    ]
+  },
+  "rudder": {
+    "area_m2": 28.0,
+    "max_angle_deg": 25.0,
+    "authority": 1.0,
+    "center": [
+      0.0,
+      0.0,
+      52.0
+    ]
+  },
+  "ballast": {
+    "vent_m3s": 40.0,
+    "blow_m3s": 34.0,
+    "trim_pump_m3s": 0.8,
+    "air_capacity": 900.0,
+    "air_per_m3": 0.45,
+    "tanks": [
+      {
+        "id": "mb_fore",
+        "volume_m3": 300.0,
+        "center": [
+          0.0,
+          -0.4,
+          -40.0
+        ]
+      },
+      {
+        "id": "mb_mid1",
+        "volume_m3": 300.0,
+        "center": [
+          0.0,
+          -0.4,
+          -14.0
+        ]
+      },
+      {
+        "id": "mb_mid2",
+        "volume_m3": 300.0,
+        "center": [
+          0.0,
+          -0.4,
+          14.0
+        ]
+      },
+      {
+        "id": "mb_aft",
+        "volume_m3": 300.0,
+        "center": [
+          0.0,
+          -0.4,
+          40.0
+        ]
+      },
+      {
+        "id": "trim_fore",
+        "volume_m3": 300.0,
+        "center": [
+          0.0,
+          -0.2,
+          -50.0
+        ]
+      },
+      {
+        "id": "trim_aft",
+        "volume_m3": 300.0,
+        "center": [
+          0.0,
+          -0.2,
+          50.0
+        ]
+      }
+    ]
+  },
+  "compartments": [
+    {
+      "id": "bow",
+      "kind": "torpedo_bow",
+      "name": "Носовой торпедный отсек",
+      "volume_m3": 120.0,
+      "length_m": 8.0,
+      "level": 0,
+      "center": [
+        0.0,
+        -3.0,
+        -48.0
+      ]
+    },
+    {
+      "id": "battery",
+      "kind": "battery_room",
+      "name": "Аккумуляторная яма",
+      "volume_m3": 110.0,
+      "length_m": 6.0,
+      "level": 0,
+      "center": [
+        0.0,
+        -3.0,
+        -42.0
+      ]
+    },
+    {
+      "id": "control",
+      "kind": "control_room",
+      "name": "Центральный пост",
+      "volume_m3": 140.0,
+      "length_m": 8.0,
+      "level": 0,
+      "center": [
+        0.0,
+        -3.0,
+        -35.0
+      ]
+    },
+    {
+      "id": "tower",
+      "kind": "conning_tower",
+      "name": "Боевая рубка",
+      "volume_m3": 90.0,
+      "length_m": 8.0,
+      "level": 1,
+      "center": [
+        0.0,
+        4.0,
+        -34.0
+      ]
+    },
+    {
+      "id": "hangar",
+      "kind": "hangar",
+      "name": "Ангар",
+      "volume_m3": 320.0,
+      "length_m": 12.0,
+      "level": 0,
+      "center": [
+        0.0,
+        -3.0,
+        -24.0
+      ]
+    },
+    {
+      "id": "radio",
+      "kind": "radio_room",
+      "name": "Радиорубка",
+      "volume_m3": 50.0,
+      "length_m": 3.0,
+      "level": 1,
+      "center": [
+        0.0,
+        -0.5,
+        -15.0
+      ]
+    },
+    {
+      "id": "radar",
+      "kind": "radar_room",
+      "name": "Радиолокационный пост",
+      "volume_m3": 55.0,
+      "length_m": 3.0,
+      "level": 1,
+      "center": [
+        0.0,
+        -0.5,
+        -11.0
+      ]
+    },
+    {
+      "id": "captain",
+      "kind": "captain_cabin",
+      "name": "Каюта командира",
+      "volume_m3": 60.0,
+      "length_m": 3.0,
+      "level": 1,
+      "center": [
+        0.0,
+        -0.5,
+        -7.0
+      ]
+    },
+    {
+      "id": "officers",
+      "kind": "officer_cabin",
+      "name": "Каюты офицеров",
+      "volume_m3": 70.0,
+      "length_m": 3.0,
+      "level": 1,
+      "center": [
+        0.0,
+        -0.5,
+        -2.0
+      ]
+    },
+    {
+      "id": "crew",
+      "kind": "crew_berth",
+      "name": "Кубрик команды",
+      "volume_m3": 90.0,
+      "length_m": 5.0,
+      "level": 1,
+      "center": [
+        0.0,
+        -0.5,
+        4.0
+      ]
+    },
+    {
+      "id": "crew2",
+      "kind": "crew_berth",
+      "name": "Кубрик команды",
+      "volume_m3": 90.0,
+      "length_m": 5.0,
+      "level": 2,
+      "center": [
+        0.0,
+        1.8,
+        10.0
+      ]
+    },
+    {
+      "id": "mess",
+      "kind": "mess_room",
+      "name": "Кают-компания",
+      "volume_m3": 80.0,
+      "length_m": 3.0,
+      "level": 1,
+      "center": [
+        0.0,
+        -0.5,
+        14.0
+      ]
+    },
+    {
+      "id": "galley",
+      "kind": "galley",
+      "name": "Камбуз",
+      "volume_m3": 50.0,
+      "length_m": 3.0,
+      "level": 1,
+      "center": [
+        0.0,
+        -0.5,
+        17.5
+      ]
+    },
+    {
+      "id": "head",
+      "kind": "head",
+      "name": "Гальюн",
+      "volume_m3": 30.0,
+      "length_m": 2.0,
+      "level": 1,
+      "center": [
+        0.0,
+        -0.5,
+        20.0
+      ]
+    },
+    {
+      "id": "provision",
+      "kind": "provision",
+      "name": "Провизионка",
+      "volume_m3": 70.0,
+      "length_m": 3.0,
+      "level": 1,
+      "center": [
+        0.0,
+        -0.5,
+        26.0
+      ]
+    },
+    {
+      "id": "workshop",
+      "kind": "workshop",
+      "name": "Мастерская",
+      "volume_m3": 70.0,
+      "length_m": 3.0,
+      "level": 1,
+      "center": [
+        0.0,
+        -0.5,
+        31.0
+      ]
+    },
+    {
+      "id": "engine",
+      "kind": "engine_room",
+      "name": "Дизельное отделение",
+      "volume_m3": 200.0,
+      "length_m": 12.0,
+      "level": 0,
+      "center": [
+        0.0,
+        -3.0,
+        37.0
+      ]
+    },
+    {
+      "id": "motor",
+      "kind": "motor_room",
+      "name": "Электромоторное отделение",
+      "volume_m3": 140.0,
+      "length_m": 8.0,
+      "level": 0,
+      "center": [
+        0.0,
+        -3.0,
+        49.0
+      ]
+    },
+    {
+      "id": "stores",
+      "kind": "stores",
+      "name": "Кладовая",
+      "volume_m3": 40.0,
+      "length_m": 2.0,
+      "level": 1,
+      "center": [
+        0.0,
+        -0.5,
+        52.0
+      ]
+    }
+  ],
+  "autopilot": {
+    "depth_rate_gain": 0.04,
+    "max_climb_rate_mps": 0.8,
+    "pitch_gain_deg": 10.0,
+    "max_pitch_deg": 8.0,
+    "pitch_kp": 0.12,
+    "pitch_kd": 0.04,
+    "heading_kp": 1.2,
+    "heading_kd": 1.8
+  }
+}
