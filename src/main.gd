@@ -12,6 +12,7 @@ var world: SeaWorld
 var sub: Submarine
 var boat_camera: BoatCamera
 var hud: SubHud
+var orders := BoatOrders.new()
 
 var _autotest := false
 var _test_time := 0.0
@@ -66,7 +67,7 @@ func _ready() -> void:
 	hud = SubHud.new()
 	hud.name = "SubHud"
 	add_child(hud)
-	hud.bind(sub)
+	hud.bind(sub, orders)
 
 	if _autotest:
 		_start_autotest()
@@ -125,6 +126,7 @@ func _log_demo(delta: float) -> void:
 	print("      лодка %s | камера %s | режим %d | туман %.4f" % [
 		sub.global_position, boat_camera.global_position, boat_camera.mode,
 		world.environment.fog_density])
+	print("      приказ: %s" % orders.status_line())
 
 
 func _capture_screenshot(path: String) -> void:
@@ -138,57 +140,71 @@ func _capture_screenshot(path: String) -> void:
 	get_tree().quit(0 if error == OK else 1)
 
 
-# --- Ввод ---
+# --- Ввод: приказы в духе SH3 (телеграф, руль ступенями, глубины) ---
 
-func _handle_input(delta: float) -> void:
+func _handle_input(_delta: float) -> void:
 	if Input.is_action_just_pressed("quit_game"):
 		get_tree().quit()
 	if Input.is_action_just_pressed("toggle_help"):
 		hud.toggle_help()
 	if Input.is_action_just_pressed("camera_toggle"):
 		boat_camera.toggle_mode()
+
+	# Телеграф: шесть положений, как на машинном телеграфе.
+	for i in BoatOrders.TELEGRAPH.size():
+		if Input.is_action_just_pressed(StringName("telegraph_%d" % (i + 1))):
+			orders.set_telegraph(sub, i)
+
+	# Руль: шаг 15°, «на борт» — 35°, X — прямо.
+	if Input.is_action_just_pressed("rudder_left"):
+		orders.rudder_step(sub, -1.0)
+	if Input.is_action_just_pressed("rudder_right"):
+		orders.rudder_step(sub, 1.0)
+	if Input.is_action_just_pressed("rudder_midships"):
+		orders.rudder_amidships(sub)
+
+	# Ручные рули глубины: Q — на всплытие, E — на погружение.
+	var plane_axis := Input.get_axis("planes_dive", "planes_surface")
+	if absf(plane_axis) > 0.01:
+		orders.set_planes(sub, plane_axis)
+	elif absf(orders.planes) > 0.01 and orders.depth_order < 0.0:
+		orders.set_planes(sub, 0.0)
+
+	# Глубины-пресеты и крайние случаи.
+	if Input.is_action_just_pressed("periscope_depth"):
+		orders.order_depth(sub, 12.0, "Перископная")
+	if Input.is_action_just_pressed("work_depth"):
+		orders.order_depth(sub, 40.0, "Рабочая")
+	if Input.is_action_just_pressed("deep_depth"):
+		orders.order_depth(sub, 80.0, "Глубина 80")
+	if Input.is_action_just_pressed("crash_dive"):
+		orders.crash_dive(sub)
+	if Input.is_action_just_pressed("blow_ballast"):
+		orders.surface(sub)
 	if Input.is_action_just_pressed("flood_ballast"):
 		sub.flood_main_ballast()
-	if Input.is_action_just_pressed("blow_ballast"):
-		sub.blow_main_ballast()
-	if Input.is_action_just_pressed("emergency_blow"):
-		sub.emergency_blow()
 	if Input.is_action_just_pressed("toggle_pump"):
 		sub.set_pump(not sub.pump_active)
 	if Input.is_action_just_pressed("test_breach"):
 		sub.damage("bow", 0.35)
-	if Input.is_action_just_pressed("autopilot_depth"):
-		sub.autopilot.target_depth_m = maxf(sub.depth_m(), 8.0)
-		sub.autopilot.toggle_depth()
-	if Input.is_action_just_pressed("autopilot_course"):
-		sub.autopilot.target_heading_rad = sub.heading_rad()
-		sub.autopilot.toggle_course()
 
-	var throttle_axis := Input.get_axis("throttle_down", "throttle_up")
-	if absf(throttle_axis) > 0.01:
-		sub.adjust_throttle(throttle_axis * delta * 0.45)
-
-	var plane_axis := Input.get_axis("planes_up", "planes_down")
-	if sub.autopilot.depth_enabled:
-		sub.autopilot.target_depth_m = clampf(
-			sub.autopilot.target_depth_m + plane_axis * delta * 8.0, 2.0, 170.0)
-	else:
-		sub.set_planes(plane_axis)
-	sub.set_rudder(Input.get_axis("rudder_left", "rudder_right"))
+	orders.tick(sub)
 
 
 func _register_actions() -> void:
-	_bind(&"throttle_up", [KEY_W])
-	_bind(&"throttle_down", [KEY_S])
+	for i in BoatOrders.TELEGRAPH.size():
+		_bind(StringName("telegraph_%d" % (i + 1)), [KEY_1 + i])
 	_bind(&"rudder_left", [KEY_A])
 	_bind(&"rudder_right", [KEY_D])
-	_bind(&"planes_up", [KEY_Q])
-	_bind(&"planes_down", [KEY_E])
+	_bind(&"rudder_midships", [KEY_X])
+	_bind(&"planes_surface", [KEY_Q])
+	_bind(&"planes_dive", [KEY_E])
+	_bind(&"periscope_depth", [KEY_P])
+	_bind(&"work_depth", [KEY_O])
+	_bind(&"deep_depth", [KEY_L])
+	_bind(&"crash_dive", [KEY_SPACE])
 	_bind(&"flood_ballast", [KEY_F])
 	_bind(&"blow_ballast", [KEY_G])
-	_bind(&"emergency_blow", [KEY_SPACE])
-	_bind(&"autopilot_depth", [KEY_P])
-	_bind(&"autopilot_course", [KEY_O])
 	_bind(&"toggle_pump", [KEY_T])
 	_bind(&"test_breach", [KEY_B])
 	_bind(&"camera_toggle", [KEY_V])

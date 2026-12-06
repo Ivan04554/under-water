@@ -32,6 +32,7 @@ var _propeller: Node3D
 var _planes_visual: Node3D
 var _rudder_visual: Node3D
 var _propeller_angle := 0.0
+var interior_visual: Node3D
 
 signal hull_crushed(depth_m: float)
 
@@ -77,7 +78,10 @@ func _build_slices() -> void:
 	var weight_sum := 0.0
 	for i in count:
 		var t := (float(i) + 0.5) / float(count)
-		var w := sqrt(maxf(0.0, 1.0 - pow(2.0 * t - 1.0, 2.0)))  # эллиптический профиль
+		# Эллиптический профиль: у модели нет развесовки трим-цистерн по шпангоутам,
+		# поэтому асимметричный чертёж (корма полнее носа) дал бы постоянный дифферент.
+		# Долг: считать плавучесть по шпангоутам вместе с пошпангоутным тримом.
+		var w := sqrt(maxf(0.0, 1.0 - pow(2.0 * t - 1.0, 2.0)))
 		weights.append(w)
 		weight_sum += w
 	if weight_sum <= 0.0:
@@ -100,127 +104,30 @@ func _validate_slices() -> void:
 	if absf(total - spec.volume_m3) > maxf(0.5, spec.volume_m3 * 0.01):
 		push_warning("Submarine: сумма объёмов срезов %.1f != объёма корпуса %.1f" % [total, spec.volume_m3])
 
-
-# --- Внешний вид (низкополигональный, PSX-стиль; физику не трогает) ---
+# --- Внешний вид: собирается по чертежу (HullBuilder), физику не трогает ---
 
 func _build_visual() -> void:
 	var visual := Node3D.new()
 	visual.name = "Visual"
 	add_child(visual)
-
-	var iron := _make_material(Color(0.30, 0.32, 0.35), 0.72, 0.30)
-	var iron_dark := _make_material(Color(0.16, 0.17, 0.19), 0.80, 0.25)
-	var deck := _make_material(Color(0.34, 0.33, 0.28), 0.88, 0.10)
-	var rust := _make_material(Color(0.48, 0.29, 0.18), 0.92, 0.05)
-	var brass := _make_material(Color(0.66, 0.51, 0.20), 0.42, 0.70)
-
-	var half_length := spec.length_m * 0.5
-	var half_height := spec.height_m * 0.5
-	var half_beam := spec.beam_m * 0.5
-
-	# Корпус: капсула вдоль Z, сечение вытянуто по высоте.
-	var hull_mesh := CapsuleMesh.new()
-	hull_mesh.radius = half_beam
-	hull_mesh.height = spec.length_m
-	hull_mesh.radial_segments = 12
-	hull_mesh.rings = 5
-	var hull := MeshInstance3D.new()
-	hull.name = "Hull"
-	hull.mesh = hull_mesh
-	hull.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-	hull.scale = Vector3(1.0, 1.0, spec.height_m / spec.beam_m)
-	hull.material_override = iron
-	visual.add_child(hull)
-
-	# Палуба-надстройка и ограждение.
-	_add_box(visual, Vector3(half_beam * 1.1, 1.0, spec.length_m * 0.72),
-		Vector3(0.0, half_height - 0.55, 0.0), deck)
-	_add_box(visual, Vector3(half_beam * 1.15, 0.22, spec.length_m * 0.72),
-		Vector3(0.0, half_height + 0.05, 0.0), iron_dark)
-
-	# Рубка с ходовым мостиком и иллюминатором.
-	_add_box(visual, Vector3(2.9, 2.6, 8.5), Vector3(0.0, half_height + 1.6, -2.0), iron)
-	_add_box(visual, Vector3(3.3, 0.35, 9.2), Vector3(0.0, half_height + 2.95, -2.0), deck)
-	_add_box(visual, Vector3(1.5, 0.8, 0.3), Vector3(0.0, half_height + 2.0, -6.3), brass)
-	_add_box(visual, Vector3(0.35, 0.35, 6.0), Vector3(0.0, half_height + 3.2, -2.0), rust)
-
-	# Перископ и антенна.
-	var periscope := CylinderMesh.new()
-	periscope.top_radius = 0.15
-	periscope.bottom_radius = 0.22
-	periscope.height = 3.4
-	periscope.radial_segments = 8
-	var scope := MeshInstance3D.new()
-	scope.mesh = periscope
-	scope.position = Vector3(0.0, half_height + 4.6, -3.6)
-	scope.material_override = brass
-	visual.add_child(scope)
-
-	# Кормовые горизонтальные рули (ходят от команды).
-	_planes_visual = Node3D.new()
-	_planes_visual.name = "PlanesVisual"
-	_planes_visual.position = Vector3(0.0, 0.0, spec.planes_center.z)
-	visual.add_child(_planes_visual)
-	for side in [-1.0, 1.0]:
-		_add_box(_planes_visual, Vector3(3.4, 0.25, 4.0),
-			Vector3(float(side) * (half_beam + 1.5), 0.0, 0.0), deck)
-
-	# Вертикальный руль.
-	_rudder_visual = Node3D.new()
-	_rudder_visual.name = "RudderVisual"
-	_rudder_visual.position = Vector3(0.0, 0.0, spec.rudder_center.z + 1.5)
-	visual.add_child(_rudder_visual)
-	_add_box(_rudder_visual, Vector3(0.30, 5.2, 4.2), Vector3.ZERO, deck)
-
-	# Гребной винт.
-	_propeller = Node3D.new()
-	_propeller.name = "Propeller"
-	_propeller.position = Vector3(0.0, 0.0, half_length + 0.5)
-	visual.add_child(_propeller)
-	var hub := CylinderMesh.new()
-	hub.top_radius = 0.45
-	hub.bottom_radius = 0.6
-	hub.height = 1.3
-	hub.radial_segments = 8
-	var hub_instance := MeshInstance3D.new()
-	hub_instance.mesh = hub
-	hub_instance.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-	hub_instance.material_override = brass
-	_propeller.add_child(hub_instance)
-	for i in 3:
-		var blade := MeshInstance3D.new()
-		var blade_mesh := BoxMesh.new()
-		blade_mesh.size = Vector3(0.35, 2.4, 1.1)
-		blade.mesh = blade_mesh
-		blade.position = Vector3(0.0, 1.2, 0.0)
-		blade.rotation_degrees = Vector3(18.0, 0.0, 0.0)
-		blade.material_override = brass
-		var blade_pivot := Node3D.new()
-		blade_pivot.rotation_degrees = Vector3(0.0, 0.0, float(i) * 120.0)
-		blade_pivot.add_child(blade)
-		_propeller.add_child(blade_pivot)
-
-	# Носовая скула — чтобы нос читался на фоне корпуса.
-	_add_box(visual, Vector3(half_beam * 0.9, 0.4, 5.0), Vector3(0.0, -half_height * 0.55, -half_length + 6.0), rust)
+	var parts := HullBuilder.build(visual, spec)
+	_propeller = parts["propeller"]
+	_planes_visual = parts["planes"]
+	_rudder_visual = parts["rudder"]
+	interior_visual = parts["interior"]
 
 
-func _add_box(parent: Node3D, size: Vector3, position: Vector3, material: StandardMaterial3D) -> MeshInstance3D:
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	var instance := MeshInstance3D.new()
-	instance.mesh = mesh
-	instance.position = position
-	instance.material_override = material
-	parent.add_child(instance)
-	return instance
+## Интерьер (отсеки, переборки, механизмы) — для редактора и обхода лодки.
+func set_interior_visible(value: bool) -> void:
+	if interior_visual != null:
+		interior_visual.visible = value
 
 
-static func _make_material(color: Color, roughness: float, metallic: float) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = roughness
-	material.metallic = metallic
-	return material
+func interior_visible() -> bool:
+	return interior_visual != null and interior_visual.visible
+
+
+
 
 
 # --- Состояние для HUD и автопилота ---

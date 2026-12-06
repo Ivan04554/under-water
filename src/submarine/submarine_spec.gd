@@ -56,6 +56,9 @@ var ballast_tanks: Array[Dictionary] = []
 # --- Отсеки (для модели затопления) ---
 var compartments: Array[Dictionary] = []
 
+# --- Чертёж: обводы корпуса, палуба, рубка, детали, интерьер (см. docs/BOATS.md) ---
+var geometry: Dictionary = {}
+
 # --- Автопилот (каскад глубина -> скорость -> дифферент -> рули) ---
 var depth_rate_gain := 0.06
 var max_climb_rate_mps := 1.0
@@ -95,6 +98,7 @@ static func from_dict(data: Dictionary) -> SubmarineSpec:
 	spec.dry_mass_kg = _num(hull, "dry_mass_kg", spec.dry_mass_kg)
 	spec.crush_depth_m = _num(hull, "crush_depth_m", spec.crush_depth_m)
 	spec.slice_count = maxi(6, int(_num(hull, "slices", spec.slice_count)))
+	spec.geometry = _sub(data, "geometry")
 
 	var hydro := _sub(data, "hydrodynamics")
 	spec.drag_forward = _num(hydro, "drag_forward", spec.drag_forward)

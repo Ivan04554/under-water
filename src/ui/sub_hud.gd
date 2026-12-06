@@ -2,10 +2,13 @@ class_name SubHud
 extends CanvasLayer
 ## Отладочный HUD прототипа. Рисуется в 320x180 вместе с миром (пиксельная эстетика),
 ## поэтому шрифт маленький. Настоящий пиксельный шрифт с кириллицей — следующий шаг.
+##
+## Верхняя строка — текущий приказ (телеграф, руль, глубина), как журнал команд в SH3.
 
 const FONT_SIZE := 8
 
 var sub: Submarine
+var orders: BoatOrders
 var _stats: Label
 var _help: Label
 var _help_visible := true
@@ -14,11 +17,12 @@ var _help_visible := true
 func _ready() -> void:
 	layer = 10
 	_stats = _make_label(Vector2(4, 3))
-	_help = _make_label(Vector2(4, 148))
+	_help = _make_label(Vector2(4, 136))
 
 
-func bind(submarine: Submarine) -> void:
+func bind(submarine: Submarine, boat_orders: BoatOrders = null) -> void:
 	sub = submarine
+	orders = boat_orders
 
 
 func _make_label(pos: Vector2) -> Label:
@@ -46,6 +50,7 @@ func _process(_delta: float) -> void:
 		leak = "ТЕЧЬ в отсеке!"
 	_stats.text = "\n".join([
 		"%s" % sub.spec.display_name,
+		"приказ: %s" % (orders.status_line() if orders != null else "—"),
 		"глуб %5.1f м   цель %5.1f" % [sub.depth_m(), sub.autopilot.target_depth_m],
 		"ход  %5.1f уз  тяга %3d%%" % [sub.speed_knots(), int(round(sub.throttle * 100.0))],
 		"дифф %5.1f°   крен %4.1f°" % [sub.pitch_deg(), sub.roll_deg()],
@@ -54,7 +59,7 @@ func _process(_delta: float) -> void:
 		"трюм %5.1f м³  %s" % [sub.flood.water_volume_m3(), leak],
 		"АП: глубина %s, курс %s" % [_on_off(sub.autopilot.depth_enabled), _on_off(sub.autopilot.course_enabled)],
 	])
-	_help.text = "W/S тяга  A/D руль  Q/E рули глубины\nF цистерны  G продуть  ПРОБЕЛ авар.продувка\nP автоглубина  O автокурс  Z/X цель глубины\nT помпа  B пробоина(тест)  V камера  F1 справка"
+	_help.text = "1-6 телеграф  A/D руль  X прямо\nQ/E рули глубины  P/O/L 12/40/80 м\nПРОБЕЛ срочное погр.  G продуть  F цистерны\nT помпа  B пробоина  V камера  F1 справка"
 
 
 func _on_off(value: bool) -> String:
