@@ -41,8 +41,10 @@ func _physics_process(delta: float) -> void:
 			look = xf.origin - xf.basis.z * 6.0 + Vector3.UP * 2.0
 		1:
 			# Стоим на носовом краю мостика: перед нами палуба, бак и море.
-			desired = xf * Vector3(0.0, 8.0, -5.6)
-			look = desired - xf.basis.z * 120.0 + Vector3.UP * 1.0
+			# Камеру поднимаем над срезом рубки (иначе в кадре её тёмная масса)
+			# и наклоняем вниз, чтобы была видна палуба, а не пустой горизонт.
+			desired = xf * Vector3(0.0, 9.0, -8.6)
+			look = desired - xf.basis.z * 60.0 - Vector3.UP * 12.0
 		_:
 			desired = xf.origin + Vector3.UP * 80.0 + xf.basis.z * 35.0
 			look = xf.origin

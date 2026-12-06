@@ -56,7 +56,9 @@ func _build_water_surface() -> void:
 
 	var mat := StandardMaterial3D.new()
 	# Цвет задан «на бумаге» вдвое ярче: шум-текстура в среднем снижает альбедо в 2 раза.
-	mat.albedo_color = Color(0.17, 0.52, 0.74, 0.94)
+	# Вода должна просвечивать: камера погони остаётся над поверхностью, и лодка
+	# на 20–30 м видна как тень под водой. 0.94 делало море непрозрачным.
+	mat.albedo_color = Color(0.15, 0.46, 0.66, 0.60)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.roughness = 0.18
@@ -122,15 +124,17 @@ func _build_landmarks() -> void:
 		add_child(rock)
 
 
-## Туман и свет подстраиваются под глубину камеры: чем глубже, тем темнее и плотнее.
-func update_for_camera_depth(depth_m: float) -> void:
+## Туман и свет подстраиваются под глубину лодки: чем глубже, тем темнее и плотнее.
+## Глубину берём у лодки, а не у камеры: в режимах погони и обзора сверху камера
+## висит над водой, и по ней туман никогда бы не включился.
+func update_for_depth(depth_m: float) -> void:
 	if environment == null:
 		return
 	var t := clampf(depth_m / 120.0, 0.0, 1.0)
-	environment.fog_density = lerpf(0.004, 0.05, t)
-	environment.fog_light_color = Color(0.09, 0.21, 0.27).lerp(Color(0.01, 0.03, 0.05), t)
-	environment.background_color = Color(0.05, 0.11, 0.16).lerp(Color(0.01, 0.02, 0.04), t)
-	_sun.light_energy = lerpf(1.25, 0.25, t)
+	environment.fog_density = lerpf(0.005, 0.035, t)
+	environment.fog_light_color = Color(0.09, 0.21, 0.27).lerp(Color(0.02, 0.05, 0.08), t)
+	environment.background_color = Color(0.05, 0.11, 0.16).lerp(Color(0.02, 0.04, 0.06), t)
+	_sun.light_energy = lerpf(1.25, 0.35, t)
 
 
 static func _material(color: Color, roughness := 0.8) -> StandardMaterial3D:

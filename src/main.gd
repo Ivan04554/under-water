@@ -100,12 +100,31 @@ func _physics_process(delta: float) -> void:
 		_update_autotest(delta)
 	else:
 		_handle_input(delta)
-	if boat_camera != null:
-		world.update_for_camera_depth(-boat_camera.global_position.y)
+		if not _demo.is_empty():
+			_log_demo(delta)
+	if world != null:
+		world.update_for_depth(sub.depth_m())
 	if not _screenshot_path.is_empty():
 		_frames += 1
 		if _frames == _shot_frame:
 			_capture_screenshot(_screenshot_path)
+
+
+## Печать состояния раз в секунду в демо-режиме: видно, куда уходит балласт и воздух.
+func _log_demo(delta: float) -> void:
+	_test_time += delta
+	var second := int(_test_time)
+	if second == _last_log_second:
+		return
+	_last_log_second = second
+	print("t=%3d | %5.1f м | дифф %5.1f° | %4.1f уз | балласт %3d%% | воздух %3d%% | трюм %4.1f м³ | запас %+7.1f т" % [
+		second, sub.depth_m(), sub.pitch_deg(), sub.speed_knots(),
+		int(round(sub.ballast.fill_fraction() * 100.0)),
+		int(round(sub.ballast.air_fraction() * 100.0)),
+		sub.flood.water_volume_m3(), sub.reserve_buoyancy_kg() / 1000.0])
+	print("      лодка %s | камера %s | режим %d | туман %.4f" % [
+		sub.global_position, boat_camera.global_position, boat_camera.mode,
+		world.environment.fog_density])
 
 
 func _capture_screenshot(path: String) -> void:
