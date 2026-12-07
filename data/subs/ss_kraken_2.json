@@ -28,7 +28,7 @@
       { "t": 0.970, "w": 0.28, "h": 0.34, "y": 0.11 },
       { "t": 1.000, "w": 0.12, "h": 0.16, "y": 0.15 }
     ],
-    "deck": { "t0": 0.12, "t1": 0.92, "width": 0.92, "height": 0.62, "lift": 0.04 },
+    "deck": { "t0": 0.12, "t1": 0.92, "width": 0.64, "height": 0.56, "lift": 0.04 },
     "tower": { "t": 0.40, "length_m": 8.6, "width_m": 2.9, "height_m": 3.4, "style": "streamlined" },
     "fittings": {
       "saddle_tanks": false,
