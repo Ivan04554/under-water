@@ -1,0 +1,25 @@
+[workspace]
+resolver = "3"
+members = ["crates/sim", "crates/data", "crates/app", "crates/tools_hull"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[workspace.dependencies]
+sim = { path = "crates/sim" }
+game_data = { path = "crates/data" }
+glam = { version = "0.33", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+ron = "0.12"
+bevy = "0.20.1"
+
+# Игра тяжёлая: в dev-профиле оптимизируем зависимости, но свой код оставляем
+# быстрым в компиляции.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

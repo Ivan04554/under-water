@@ -2,38 +2,66 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Редактор лодок",
-      "detail": "открыть редактор: лодки, слои, отсеки",
+      "label": "run: игра",
       "type": "shell",
-      "command": "tools/run_editor.sh",
-      "options": { "cwd": "${workspaceFolder}" },
-      "problemMatcher": [],
-      "presentation": { "reveal": "always", "panel": "dedicated" }
+      "command": "cargo run -p app",
+      "problemMatcher": ["$rustc"],
+      "group": { "kind": "build", "isDefault": true }
     },
     {
-      "label": "Редактор лодок: разрез",
-      "detail": "сразу снять левый борт, чтобы видеть отсеки",
+      "label": "run: игра (динамическая линковка)",
+      "detail": "быстрая пересборка кода игры; первый запуск всё равно долгий",
       "type": "shell",
-      "command": "tools/run_editor.sh -- --cutaway",
-      "options": { "cwd": "${workspaceFolder}" },
-      "problemMatcher": [],
-      "presentation": { "reveal": "always", "panel": "dedicated" }
+      "command": "cargo run -p app --features dev",
+      "problemMatcher": ["$rustc"]
     },
     {
-      "label": "Тест: редактор без окна",
-      "detail": "режимы вида, слои, отсеки, запись JSON",
+      "label": "test: всё",
       "type": "shell",
-      "command": "godot --headless --path . --script res://tools/editor_smoke.gd",
-      "options": { "cwd": "${workspaceFolder}" },
+      "command": "cargo test --workspace",
+      "problemMatcher": ["$rustc"],
+      "group": { "kind": "test", "isDefault": true }
+    },
+    {
+      "label": "test: физика",
+      "type": "shell",
+      "command": "cargo test -p sim",
+      "problemMatcher": ["$rustc"],
+      "group": "test"
+    },
+    {
+      "label": "clippy: строго",
+      "type": "shell",
+      "command": "cargo clippy --workspace --all-targets -- -D warnings",
+      "problemMatcher": ["$rustc"]
+    },
+    {
+      "label": "снимок M0",
+      "detail": "кадр окна в PNG и выход — проверка сборки без ручных действий",
+      "type": "shell",
+      "command": "mkdir -p shots && cargo run -p app -- --shot=shots/m0.png --shot-frame=40",
       "problemMatcher": []
     },
     {
-      "label": "Тест: игра (автотест)",
-      "detail": "погружение, дифферент, плавучесть",
+      "label": "probe: GPU",
       "type": "shell",
-      "command": "godot --headless --fixed-fps 60 --path . -- --autotest",
-      "options": { "cwd": "${workspaceFolder}" },
+      "command": "RUST_LOG=info cargo run -p app -- --probe=gpu",
       "problemMatcher": []
+    },
+    {
+      "label": "проверить данные лодки",
+      "type": "shell",
+      "command": "cargo run -p tools_hull -- check ${input:boatSpec}",
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "boatSpec",
+      "type": "promptString",
+      "description": "Путь к RON-описанию лодки",
+      "default": "assets/boats/holland_vi.ron"
     }
   ]
 }
+

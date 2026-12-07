@@ -1,0 +1,35 @@
+// Holland VI (1898) — стартовая лодка проекта.
+//
+// ВНИМАНИЕ: числа собраны из reference/subs/holland_vi_1898.json и справочных
+// данных, но первоисточник пока не подтверждён построчно. Поэтому
+// provisional: true. В M2: скан чертежа → reference/blueprints/holland_vi/ →
+// сверка каждого числа → provisional снимается.
+//
+// 16,4 × 3,1 м, 64/74 т, один 457-мм носовой аппарат, бензиновый мотор и
+// электромотор, рубка-купол, один перископ.
+BoatSpec(
+    id: "holland_vi",
+    name: "Holland VI",
+    name_ru: "Холланд VI",
+    class: "Holland",
+    laid_down: 1896,
+    provisional: true,
+    hull: (
+        length_m: 16.4,
+        beam_m: 3.1,
+        hull_height_m: 3.2,
+        draft_surface_m: 2.6,
+        displacement_surface_t: 64.0,
+        // Подводное водоизмещение — из справочников (64/74 т), требует сверки.
+        displacement_submerged_t: 74.0,
+        test_depth_m: 23.0,
+        crush_depth_m: 60.0,
+    ),
+    ballast: (
+        main_tanks_m3: 21.0,
+        trim_tanks_m3: 1.5,
+        flood_time_s: 25.0,
+        blow_time_s: 30.0,
+    ),
+    sources: [],
+)

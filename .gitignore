@@ -1,8 +1,17 @@
-# Godot
+# Rust
+/target/
+**/*.rs.bk
+*.pdb
+
+# Следы Godot-прототипа (архив лежит в ветке archive/prototype-v0)
 .godot/
 *.import
 export_presets.cfg
 *.translation
+
+# Снимки и отладочные выгрузки
+/shots/
+*.log
 
 # OS
 .DS_Store

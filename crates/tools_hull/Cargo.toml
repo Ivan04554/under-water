@@ -1,0 +1,16 @@
+[package]
+name = "tools_hull"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Инструменты пайплайна: сечения корпуса, проверка данных, силуэт."
+
+[[bin]]
+name = "tools_hull"
+path = "src/main.rs"
+
+[dependencies]
+game_data.workspace = true
+serde.workspace = true
+ron.workspace = true

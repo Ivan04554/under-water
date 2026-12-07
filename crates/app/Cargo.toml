@@ -1,0 +1,23 @@
+[package]
+name = "app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Under Water: играбельная оболочка на Bevy."
+
+[[bin]]
+name = "under_water"
+path = "src/main.rs"
+
+[dependencies]
+bevy.workspace = true
+sim.workspace = true
+game_data.workspace = true
+serde.workspace = true
+
+[features]
+default = []
+# Быстрая итерация: Bevy линкуется динамически. Включать явно:
+#   cargo run -p app --features dev
+dev = ["bevy/dynamic_linking"]

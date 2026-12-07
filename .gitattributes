@@ -1,17 +1,14 @@
 # Обычный текст — LF, без автоконверсии окончаний строк.
 * text=auto eol=lf
 
-# Godot: исходники и ресурсы — текст, их надо мержить как текст.
-*.gd    text
-*.tscn  text
-*.tres  text
-*.json  text
-*.cfg   text
-project.godot text
-*.import text
-
-# .uid — служебные идентификаторы классов Godot 4.4+, их держим в репозитории.
-*.uid   text
+# Исходники — текст, мержим как текст.
+*.rs      text
+*.toml    text
+*.ron     text
+*.json    text
+*.wgsl    text
+*.md      text
+*.sh      text
 
 # Бинарные ассеты: не текст, не пытаться диффить построчно.
 *.png   binary
@@ -21,11 +18,11 @@ project.godot text
 *.ttf   binary
 *.otf   binary
 
-# Git LFS для будущего арта. Включать ТОЛЬКО после `git lfs install`
-# (сейчас LFS в системе не установлен, иначе git ругается на каждый ассет):
+# Git LFS для арта и звука. Раскомментировать после `git lfs install`:
 #
 # *.png   filter=lfs diff=lfs merge=lfs -text
 # *.ogg   filter=lfs diff=lfs merge=lfs -text
 # *.wav   filter=lfs diff=lfs merge=lfs -text
 # *.glb   filter=lfs diff=lfs merge=lfs -text
 # *.blend filter=lfs diff=lfs merge=lfs -text
+
