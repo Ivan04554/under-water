@@ -29,16 +29,20 @@
       { "t": 1.000, "w": 0.12, "h": 0.16, "y": 0.15 }
     ],
     "deck": { "t0": 0.12, "t1": 0.92, "width": 0.92, "height": 0.62, "lift": 0.04 },
-    "tower": { "t": 0.40, "length_m": 8.6, "width_m": 2.9, "height_m": 3.4 },
+    "tower": { "t": 0.40, "length_m": 8.6, "width_m": 2.9, "height_m": 3.4, "style": "streamlined" },
     "fittings": {
-      "saddle_tanks": true,
+      "saddle_tanks": false,
       "deck_gun_t": 0.27,
       "aa_gun_t": 0.52,
       "periscopes": 2,
       "net_cutter": true,
       "railings": true,
       "wire": true,
-      "era_details": true
+      "era_details": true,
+      "torpedo_tubes": { "bow": 4, "stern": 1 },
+      "skeg": true,
+      "bilge_keels": true,
+      "shaft_struts": true
     }
   },
   "hydrodynamics": {

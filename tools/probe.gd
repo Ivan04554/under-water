@@ -19,6 +19,7 @@ func _init() -> void:
 		var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
 		var spec := SubmarineSpec.from_dict(data)
 		_check_mesh(name, spec)
+		_check_details(name, spec)
 		_check_shrunk(name, data)
 		_check_overflow(name, data)
 		_check_levels(name, data)
@@ -42,6 +43,24 @@ func _check_mesh(name: String, spec: SubmarineSpec) -> void:
 			name, aabb.size.z, aabb.size.x, spec.length_m, spec.beam_m])
 	root.free()
 	_check_interior(name, spec, "как в спеке")
+
+
+## Наружные детали (торпедные крышки, киль, кронштейны) не должны улетать
+## далеко от обшивки: иначе на модели висят «летающие» патрубки.
+func _check_details(name: String, spec: SubmarineSpec) -> void:
+	var root := Node3D.new()
+	var parts := HullBuilder.build(root, spec)
+	var box := _mesh_aabb(parts["details"] as Node3D)
+	var half_len := spec.length_m * 0.5
+	var half_beam := spec.beam_m * 0.5
+	var half_h := spec.height_m * 0.5
+	var pad := maxf(0.6, spec.length_m * 0.02)
+	var inside := box.position.x >= -half_beam - pad and box.end.x <= half_beam + pad \
+		and box.position.z >= -half_len - pad and box.end.z <= half_len + pad \
+		and box.position.y >= -half_h - maxf(0.4, spec.height_m * 0.3)
+	_check(inside, "%s: детали в габарите обшивки (x %.1f, y %.1f, z %.1f)" % [
+		name, box.size.x, box.size.y, box.size.z])
+	root.free()
 
 
 ## Уменьшаем корпус, оставляя только отсеки, которым гарантированно хватает места.

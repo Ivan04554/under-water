@@ -396,12 +396,33 @@ func _build_inspector() -> void:
 	_add_geo_spin("tower", "length_m", "длина, м", 1.0, 30.0, 0.1)
 	_add_geo_spin("tower", "width_m", "ширина, м", 1.0, 14.0, 0.1)
 	_add_geo_spin("tower", "height_m", "высота, м", 0.8, 10.0, 0.1)
+	var style_row := HBoxContainer.new()
+	style_row.add_theme_constant_override("separation", 4)
+	var style_label := _label("силуэт", 12)
+	style_label.custom_minimum_size = Vector2(136.0, 0.0)
+	style_row.add_child(style_label)
+	var style_pick := OptionButton.new()
+	style_pick.custom_minimum_size = Vector2(150.0, 0.0)
+	var styles := ["streamlined", "box", "dome"]
+	for caption: String in ["обтекаемая", "коробчатая", "купол"]:
+		style_pick.add_item(caption)
+	var tower_block: Dictionary = (_data["geometry"] as Dictionary).get("tower", {})
+	style_pick.select(maxi(0, styles.find(str(tower_block.get("style", "streamlined")))))
+	style_pick.item_selected.connect(func(index: int) -> void:
+		_write_geo("tower", "style", styles[clampi(index, 0, styles.size() - 1)])
+		_apply())
+	style_row.add_child(style_pick)
+	_inspector.add_child(style_row)
 
 	_inspector.add_child(_title("Детали"))
 	_add_fit_spin("deck_gun_t", "орудие, t", 0.02, 0.9, 0.01)
 	_add_fit_check("saddle_tanks", "бортовые цистерны")
 	_add_fit_check("net_cutter", "сетерез")
 	_add_fit_check("wire", "антенный провод")
+	_add_fit_check("era_details", "детали эпохи")
+	_add_fit_check("bilge_keels", "скуловые кили", false)
+	_add_fit_check("skeg", "кормовой киль", false)
+	_add_fit_check("shaft_struts", "кронштейны вала")
 
 	_inspector.add_child(_title("Отсеки (нос → корма)"))
 	_inspector.add_child(_label(
@@ -485,11 +506,11 @@ func _add_fit_spin(key: String, caption: String, min_value: float, max_value: fl
 			_apply())
 
 
-func _add_fit_check(key: String, caption: String) -> void:
+func _add_fit_check(key: String, caption: String, default_value := true) -> void:
 	var fit: Dictionary = (_data["geometry"] as Dictionary).get("fittings", {})
 	var check := CheckBox.new()
 	check.text = caption
-	check.button_pressed = bool(fit.get(key, true))
+	check.button_pressed = bool(fit.get(key, default_value))
 	check.toggled.connect(func(pressed: bool) -> void:
 		_write_geo("fittings", key, pressed)
 		_apply())
@@ -923,6 +944,13 @@ func _rebuild_model() -> void:
 ## Радиус маркера — от габаритов лодки, иначе на 130-метровой его не найти.
 func _build_handles() -> void:
 	_handles.clear()
+	# Старые маркеры живут в отдельном узле: без этого каждая пересборка
+	# копила бы дубликаты сфер в сцене.
+	if _handles_root != null and is_instance_valid(_handles_root):
+		if _handles_root.get_parent() != null:
+			_handles_root.get_parent().remove_child(_handles_root)
+		_handles_root.queue_free()
+	_handles_root = null
 	if _spec == null or _boat_root == null or not _show_handles:
 		return
 	_handles_root = Node3D.new()

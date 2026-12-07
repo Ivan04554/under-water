@@ -59,6 +59,13 @@ func _run() -> void:
 
 	# Точки правки: маркеры на модели и захват кликом по экранной проекции.
 	_check(editor._handles.size() >= 5, "на модели 5 точек правки размеров")
+	editor._apply()
+	editor._apply()
+	var handle_nodes := 0
+	for child: Node in (editor._boat_root as Node3D).get_children():
+		if child.name == "Handles":
+			handle_nodes += 1
+	_check(handle_nodes == 1, "пересборка модели не копит узлы точек правки (%d)" % handle_nodes)
 	var plus: MeshInstance3D = editor._handles.get("length_plus", null)
 	if plus != null:
 		var screen: Vector2 = (editor._camera as Camera3D).unproject_position(plus.global_position)

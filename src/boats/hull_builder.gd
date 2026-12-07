@@ -42,6 +42,12 @@ const DEFAULT_FITTINGS := {
 	"net_cutter": true,
 	"railings": true,
 	"wire": true,
+	# Торпедные аппараты видны снаружи крышками: {"bow": 2, "stern": 1}.
+	"torpedo_tubes": {},
+	# Кормовой киль-плавник под дейдвудом и скуловые кили вдоль борта.
+	"skeg": false,
+	"bilge_keels": false,
+	"shaft_struts": true,
 }
 
 
@@ -62,11 +68,12 @@ static func build(parent: Node3D, spec: SubmarineSpec, materials := {}, options 
 
 	var deck_cfg := deck_of(spec)
 	var deck_root := _node(parent, "Deck")
-	var deck_top := _build_deck(deck_root, st, deck_cfg, half_len, half_beam, half_h, mat, cut)
+	var deck_top := _build_deck(deck_root, st, deck_cfg, half_len, half_beam, half_h, mat, cut, power)
 
 	var tower_cfg := tower_of(spec)
 	var tower_root := _node(parent, "Tower")
-	var tower_top := _build_tower(tower_root, tower_cfg, half_len, deck_top, mat)
+	var tower_top := _build_tower(tower_root, tower_cfg, half_len, deck_top, mat,
+		fittings_of(spec))
 
 	var details := _node(parent, "Details")
 	_build_fittings(details, st, fittings_of(spec), tower_cfg, half_len, half_beam, half_h, deck_top, mat, cut)
@@ -75,7 +82,8 @@ static func build(parent: Node3D, spec: SubmarineSpec, materials := {}, options 
 	_build_interior(interior, spec, half_len, half_beam, half_h, deck_top, tower_cfg, mat, cut)
 	interior.visible = cut
 
-	var moving := _build_running_gear(parent, spec, half_len, half_beam, half_h, mat)
+	var moving := _build_running_gear(parent, spec, half_len, half_beam, half_h, mat,
+		fittings_of(spec))
 	return {
 		"hull": hull_root,
 		"deck": deck_root,
@@ -180,6 +188,13 @@ class Stations:
 	func top_y(t: float, half_h: float) -> float:
 		var s := at(t)
 		return (s.y + s.z) * half_h
+
+	## Высота верхней точки обвода на доле полуширины x_frac (0…1):
+	## по ней садится кромка палубы, чтобы не висеть над сужающимся бортом.
+	func section_y_at(x_frac: float, t: float, half_h: float, power: float) -> float:
+		var s := at(t)
+		var k := HullBuilder.width_factor_at(x_frac, power)
+		return (s.z + s.y * k) * half_h
 
 	func weight(t: float) -> float:
 		var s := at(t)
@@ -308,35 +323,49 @@ static func _tri(tool: SurfaceTool, p0: Vector3, p1: Vector3, p2: Vector3, axis:
 # --- Палуба-надстройка (casing) ---
 
 static func _build_deck(root: Node3D, st: Stations, cfg: Dictionary, half_len: float,
-		half_beam: float, half_h: float, mat: Dictionary, cut := false) -> float:
+		half_beam: float, half_h: float, mat: Dictionary, cut := false,
+		power := DEFAULT_RING_POWER) -> float:
 	var t0 := float(cfg["t0"])
 	var t1 := float(cfg["t1"])
 	var height := float(cfg["height"])
 	var lift := float(cfg["lift"])
 	var width := float(cfg["width"])
 	var segs := 10
-	var tool := SurfaceTool.new()
-	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Борт надстройки красим в цвет корпуса, а верх — в цвет палубы: иначе
+	# светлая обшивка палубы читается белой полосой по всему борту.
+	var side_tool := SurfaceTool.new()
+	side_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var top_tool := SurfaceTool.new()
+	top_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rings: Array[PackedVector3Array] = []
 	for i in segs + 1:
 		var u := float(i) / float(segs)
-		rings.append(_deck_ring(st, lerpf(t0, t1, u), u, width, height, lift, half_len, half_beam, half_h, cut))
+		rings.append(_deck_ring(st, lerpf(t0, t1, u), u, width, height, lift, half_len,
+			half_beam, half_h, cut, power))
 	for i in segs:
 		var a := rings[i]
 		var b := rings[i + 1]
 		var axis := _ring_axis(a, b)
-		for j in 4:
-			var k := (j + 1) % 4
+		var deck_top_edge := a.size() - 2
+		for j in a.size():
+			var k := (j + 1) % a.size()
+			var tool := top_tool if j >= 2 and j <= deck_top_edge else side_tool
 			_tri(tool, a[j], a[k], b[k], axis)
 			_tri(tool, a[j], b[k], b[j], axis)
-	_close_quad(tool, rings[0], -1.0)
-	_close_quad(tool, rings[rings.size() - 1], 1.0)
-	tool.index()
+	_close_quad(side_tool, rings[0], -1.0)
+	_close_quad(side_tool, rings[rings.size() - 1], 1.0)
+	side_tool.index()
+	top_tool.index()
 	var instance := MeshInstance3D.new()
 	instance.name = "Casing"
-	instance.mesh = tool.commit()
-	instance.material_override = mat["deck"]
+	instance.mesh = side_tool.commit()
+	instance.material_override = mat["hull"]
 	root.add_child(instance)
+	var deck_face := MeshInstance3D.new()
+	deck_face.name = "CasingTop"
+	deck_face.mesh = top_tool.commit()
+	deck_face.material_override = mat["deck"]
+	root.add_child(deck_face)
 
 	var mid_t := (t0 + t1) * 0.5
 	var top := st.top_y(mid_t, half_h) + lift
@@ -347,39 +376,70 @@ static func _build_deck(root: Node3D, st: Stations, cfg: Dictionary, half_len: f
 	if cut:
 		walk_w *= 0.5
 		walk_x = walk_w * 0.5
-	_box(root, Vector3(walk_w, 0.05, (t1 - t0) * 2.0 * half_len * 0.86),
-		Vector3(walk_x, top + 0.01, (mid_t - 0.5) * 2.0 * half_len), mat["deck_dark"])
+	# Настил из досок кладётся по погиби палубы: у концов она опускается
+	# вслед за обводом, поэтому доски идут сегментами, а не одной плитой.
+	var planks := 5
+	var plank_w := walk_w / float(planks)
+	var slabs := 8
+	for i in planks:
+		var px := walk_x - walk_w * 0.5 + (float(i) + 0.5) * plank_w
+		for j in slabs:
+			var ta := lerpf(t0, t1, float(j) / float(slabs))
+			var tb := lerpf(t0, t1, float(j + 1) / float(slabs))
+			var za: float = (ta - 0.5) * 2.0 * half_len
+			var zb: float = (tb - 0.5) * 2.0 * half_len
+			var ya := st.top_y(ta, half_h) + lift
+			var yb := st.top_y(tb, half_h) + lift
+			var dz := zb - za
+			var dy := yb - ya
+			var pitch := rad_to_deg(atan2(dy, dz))
+			_box(root, Vector3(maxf(0.05, plank_w - 0.04), 0.05, sqrt(dz * dz + dy * dy) * 1.02),
+				Vector3(px, (ya + yb) * 0.5 + 0.01, (za + zb) * 0.5), mat["deck_dark"],
+				Vector3(pitch, 0.0, 0.0))
 	return top
 
 
 static func _deck_ring(st: Stations, t: float, u: float, width: float, height: float,
 		lift: float, half_len: float, half_beam: float, half_h: float,
-		cut := false) -> PackedVector3Array:
+		cut := false, power := DEFAULT_RING_POWER) -> PackedVector3Array:
 	var taper := 1.0 - 0.42 * pow(absf(2.0 * u - 1.0), 2.0)
 	var section := st.at(t)
 	var half_w := half_beam * width * taper
+	# Верх палубы повторяет обвод: в средней части он плоский, у концов
+	# опускается вместе с сужающимся корпусом — появляется погибь.
 	var y_top := (section.z + section.y) * half_h + lift
 	# Низ надстройки уходит в корпус: на кромке палубы повторяем обвод шпангоута,
 	# иначе на концах надстройка висит в воздухе над сужающимся корпусом.
-	var y_shell := y_top - height
+	# Высота надстройки сходит на нет к концам: иначе палуба обрывается
+	# вертикальным уступом и торчит над сужающимся корпусом.
+	var fade := maxf(0.12, smoothstep(0.0, 0.12, u) * smoothstep(0.0, 0.12, 1.0 - u))
+	var y_shell := y_top - height * fade
 	if section.x > 0.02 and half_w > 0.01:
 		var ratio := clampf(half_w / (half_beam * section.x), 0.0, 1.0)
-		var y_edge := (section.z + section.y * sqrt(maxf(0.0, 1.0 - ratio * ratio))) * half_h
+		# Верх обвода на кромке палубы — по тому же суперэллипсу, что и обшивка.
+		var y_edge := st.section_y_at(ratio, t, half_h, power)
 		y_shell = minf(y_shell, y_edge - 0.02)
 	var z := (t - 0.5) * 2.0 * half_len
+	# Борт надстройки не вертикальный: к палубной плоскости он сходит скатом,
+	# иначе палуба читается как поставленная сверху плита.
+	var y_knee := lerpf(y_shell, y_top, 0.55)
+	var top_w := half_w * 0.8
 	if cut:
 		# Половина палубы: от диаметрали к правому борту (сечение надстройки видно).
 		return PackedVector3Array([
 			Vector3(0.0, y_shell, z),
 			Vector3(half_w, y_shell, z),
-			Vector3(half_w, y_top, z),
+			Vector3(half_w, y_knee, z),
+			Vector3(top_w, y_top, z),
 			Vector3(0.0, y_top, z),
 		])
 	return PackedVector3Array([
 		Vector3(-half_w, y_shell, z),
 		Vector3(half_w, y_shell, z),
-		Vector3(half_w, y_top, z),
-		Vector3(-half_w, y_top, z),
+		Vector3(half_w, y_knee, z),
+		Vector3(top_w, y_top, z),
+		Vector3(-top_w, y_top, z),
+		Vector3(-half_w, y_knee, z),
 	])
 
 
@@ -396,46 +456,159 @@ static func _close_quad(tool: SurfaceTool, ring: PackedVector3Array, outward: fl
 
 # --- Рубка (conning tower) с ходовым мостиком ---
 
+## Рубка — лофт по сечениям вдоль корпуса, а не два поставленных друг на
+## друга ящика: передняя стенка наклонена назад, верх уже низа, к палубе
+## рубка расширяется. Стили:
+##   "streamlined" — обтекаемая рубка 1910-х — 1940-х (по умолчанию);
+##   "box"         — широкая коробчатая рубка VIIB;
+##   "dome"        — низкая рубка с куполом, как у Holland VI и «Дельфина».
 static func _build_tower(root: Node3D, cfg: Dictionary, half_len: float, deck_top: float,
-		mat: Dictionary) -> float:
-	var t := float(cfg["t"])
+		mat: Dictionary, fit := {}) -> float:
+	var t := float(cfg.get("t", 0.42))
 	var z := (t - 0.5) * 2.0 * half_len
-	var length := maxf(2.0, float(cfg["length_m"]))
-	var width := maxf(1.2, float(cfg["width_m"]))
-	var height := maxf(1.0, float(cfg["height_m"]))
+	var length := maxf(2.0, float(cfg.get("length_m", 8.6)))
+	var width := maxf(1.2, float(cfg.get("width_m", 2.9)))
+	var height := maxf(1.0, float(cfg.get("height_m", 3.4)))
+	var style := str(cfg.get("style", "streamlined"))
 	var base_y := deck_top - 0.3
 
-	# Корпус рубки сужается кверху, поэтому два блока.
-	_box(root, Vector3(width, height * 0.62, length), Vector3(0.0, base_y + height * 0.31, z), mat["hull"])
-	_box(root, Vector3(width * 0.86, height * 0.42, length * 0.88),
-		Vector3(0.0, base_y + height * 0.74, z - length * 0.04), mat["hull"])
+	_loft_box(root, _tower_sections(style, z, length, width, height, base_y), mat["hull"])
 
-	# Ходовой мостик: площадка с ограждением — главный силуэт SH3.
+	# Купол вместо открытого мостика у лодок рубежа веков: у Holland VI и
+	# «Дельфина» наверху маленькая полусфера с иллюминаторами.
 	var platform_y := base_y + height
-	var plat_half_w := width * 0.62
-	var plat_half_l := length * 0.42
-	_box(root, Vector3(plat_half_w * 2.0 + 0.4, 0.26, plat_half_l * 2.0),
-		Vector3(0.0, platform_y + 0.13, z - length * 0.06), mat["deck_dark"])
-	_railing(root, plat_half_w, plat_half_l, platform_y + 0.26, z - length * 0.06, mat["brass"])
-	# Задняя площадка (wintergarten) под зенитку.
-	_box(root, Vector3(width * 0.9, 0.2, length * 0.34),
-		Vector3(0.0, platform_y - height * 0.22, z + length * 0.52), mat["deck_dark"])
+	if style == "dome":
+		platform_y = base_y + height * 0.80
+		var dome := SphereMesh.new()
+		dome.is_hemisphere = true
+		dome.radius = width * 0.44
+		dome.height = height * 0.58
+		dome.radial_segments = 16
+		dome.rings = 6
+		var dome_instance := MeshInstance3D.new()
+		dome_instance.name = "Dome"
+		dome_instance.mesh = dome
+		dome_instance.position = Vector3(0.0, platform_y, z - length * 0.04)
+		dome_instance.material_override = mat["hull"]
+		root.add_child(dome_instance)
+		for i in 4:
+			var angle := -0.55 + 0.36 * float(i)
+			var eye_x := sin(angle) * width * 0.34
+			var eye_z := cos(angle) * width * 0.34
+			_cyl(root, width * 0.055, 0.05, Vector3(eye_x, platform_y + height * 0.18,
+				z - length * 0.04 + eye_z), mat["brass"], Vector3(90.0, 0.0, 0.0), 8)
+		platform_y += height * 0.58
 
-	# Перископы и антенна.
-	for i in 2:
-		var px := -0.35 + 0.7 * float(i)
-		_cyl(root, 0.10, 2.2, Vector3(px, platform_y + 1.1, z - length * 0.20), mat["brass"])
-	_rod(root, Vector3(0.0, platform_y + 0.2, z + length * 0.30),
-		Vector3(0.0, platform_y + 3.0, z + length * 0.24), 0.035, mat["brass"])
+	# Ходовой мостик: площадка с ограждением — главный силуэт SH3. У лодок
+	# рубежа веков мостика нет: над рубкой только купол и перископ.
+	var dome_style := style == "dome"
+	if not dome_style:
+		var plat_half_w := width * 0.62
+		var plat_half_l := length * 0.42
+		_box(root, Vector3(plat_half_w * 2.0 + 0.4, 0.24, plat_half_l * 2.0),
+			Vector3(0.0, platform_y + 0.12, z - length * 0.06), mat["deck_dark"])
+		_railing(root, plat_half_w, plat_half_l, platform_y + 0.24, z - length * 0.06,
+			mat["brass"], 0.95)
+	# Задняя площадка («зимний сад») под зенитку: у лодок 1910-х — 1940-х.
+	if not dome_style:
+		_box(root, Vector3(width * 0.9, 0.2, length * 0.34),
+			Vector3(0.0, platform_y - height * 0.22, z + length * 0.52), mat["deck_dark"])
+		_railing(root, width * 0.45, length * 0.17, platform_y - height * 0.12,
+			z + length * 0.52, mat["brass"])
 
-	# Волнолом перед мостиком.
-	_box(root, Vector3(width * 0.9, 0.5, 0.12), Vector3(0.0, platform_y + 0.25, z - length * 0.52), mat["hull_dark"])
+	# Перископы (число из фитингов) и антенный ввод.
+	var periscopes := clampi(int(fit.get("periscopes", 2)), 0, 4)
+	for i in periscopes:
+		var px := (float(i) - float(periscopes - 1) * 0.5) * 0.6
+		_cyl(root, 0.09, 2.0, Vector3(px, platform_y + 1.0, z - length * 0.18), mat["brass"])
+		_cyl(root, 0.13, 0.1, Vector3(px, platform_y + 2.0, z - length * 0.18),
+			mat["hull_dark"], Vector3.ZERO, 8)
+	if style != "dome":
+		_rod(root, Vector3(0.0, platform_y + 0.2, z + length * 0.30),
+			Vector3(0.0, platform_y + 2.9, z + length * 0.24), 0.035, mat["brass"])
+
+	# Волнолом перед мостиком — только на высоких рубках.
+	if style != "dome":
+		_box(root, Vector3(width * 0.86, 0.5, 0.12),
+			Vector3(0.0, platform_y + 0.25, z - length * 0.52), mat["hull_dark"])
 	return platform_y
 
 
+## Сечения рубки вдоль корпуса: низ — на палубе (z0), верх — с наклоном (z1).
+static func _tower_sections(style: String, z: float, length: float, width: float,
+		height: float, base_y: float) -> Array:
+	var half_l := length * 0.5
+	var half_w := width * 0.5
+	# Наклон передней/задней стенки в долях длины и сужение кверху.
+	var lean_f := 0.16
+	var lean_r := 0.10
+	var top_w := 0.84
+	var front_h := 0.58
+	var rear_h := 0.82
+	if style == "box":
+		lean_f = 0.09
+		lean_r = 0.05
+		top_w = 0.95
+		front_h = 0.90
+		rear_h = 0.95
+	elif style == "dome":
+		lean_f = 0.24
+		lean_r = 0.16
+		top_w = 0.66
+		front_h = 0.64
+		rear_h = 0.74
+		height *= 0.78
+	return [
+		{"z0": z - half_l, "z1": z - half_l + length * lean_f, "w0": half_w * 0.66,
+			"w1": half_w * 0.52, "y0": base_y, "y1": base_y + height * front_h},
+		{"z0": z - half_l + length * 0.30, "z1": z - half_l + length * 0.30 - length * 0.02,
+			"w0": half_w, "w1": half_w * top_w, "y0": base_y, "y1": base_y + height},
+		{"z0": z + half_l - length * 0.22, "z1": z + half_l - length * 0.22 + length * 0.02,
+			"w0": half_w, "w1": half_w * top_w, "y0": base_y, "y1": base_y + height},
+		{"z0": z + half_l, "z1": z + half_l - length * lean_r, "w0": half_w * 0.82,
+			"w1": half_w * top_w * 0.78, "y0": base_y, "y1": base_y + height * rear_h},
+	]
+
+
+## Лофт по четырёхугольным сечениям: (низ-лево, низ-право, верх-право, верх-лево).
+## Тот же обход, что у палубы, поэтому наклонные стенки получаются даром.
+static func _loft_box(root: Node3D, sections: Array, material: Material) -> void:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rings: Array[PackedVector3Array] = []
+	for raw: Dictionary in sections:
+		var w0 := float(raw["w0"])
+		var w1 := float(raw["w1"])
+		var y0 := float(raw["y0"])
+		var y1 := float(raw["y1"])
+		var z0 := float(raw["z0"])
+		var z1 := float(raw["z1"])
+		rings.append(PackedVector3Array([
+			Vector3(-w0, y0, z0), Vector3(w0, y0, z0),
+			Vector3(w1, y1, z1), Vector3(-w1, y1, z1),
+		]))
+	for i in rings.size() - 1:
+		var a := rings[i]
+		var b := rings[i + 1]
+		var axis := _ring_axis(a, b)
+		for j in 4:
+			var k := (j + 1) % 4
+			_tri(tool, a[j], a[k], b[k], axis)
+			_tri(tool, a[j], b[k], b[j], axis)
+	_close_quad(tool, rings[0], -1.0)
+	_close_quad(tool, rings[rings.size() - 1], 1.0)
+	tool.index()
+	var instance := MeshInstance3D.new()
+	instance.name = "TowerShell"
+	instance.mesh = tool.commit()
+	instance.material_override = material
+	root.add_child(instance)
+
+
+
 static func _railing(root: Node3D, half_w: float, half_l: float, y: float, z_center: float,
-		mat: Material) -> void:
-	var h := 0.95
+		mat: Material, height := 0.95) -> void:
+	var h := height
 	var corners := [
 		Vector3(-half_w, y, z_center - half_l), Vector3(half_w, y, z_center - half_l),
 		Vector3(half_w, y, z_center + half_l), Vector3(-half_w, y, z_center + half_l),
@@ -515,9 +688,7 @@ static func _build_fittings(root: Node3D, st: Stations, fit: Dictionary, tower: 
 			# закрывает вид на отсеки.
 			if cut and side < 0.0:
 				continue
-			_cyl(root, half_beam * 0.22, half_len * 0.88,
-				Vector3(float(side) * half_beam * 0.95, -half_h * 0.15, 0.0),
-				mat["hull"], Vector3(90.0, 0.0, 0.0), 8)
+			_saddle_tank(root, st, half_len, half_beam, half_h, float(side), mat)
 
 	# Палубное орудие (88 мм): тумба, щит, ствол. У лодок до 1910-х его нет.
 	if bool(fit.get("deck_gun", true)):
@@ -536,7 +707,8 @@ static func _build_fittings(root: Node3D, st: Stations, fit: Dictionary, tower: 
 	var tw_z := (float(tower.get("t", 0.42)) - 0.5) * 2.0 * half_len
 	# Зенитка на кормовой площадке рубки (появилась к Первой мировой).
 	if bool(fit.get("aa_gun", true)):
-		var az := tw_z + tw_len * 0.52
+		# aa_gun_t — сдвиг от центра рубки к корме в долях её длины.
+		var az := tw_z + tw_len * clampf(float(fit.get("aa_gun_t", 0.52)), 0.0, 1.0)
 		var ay := deck_top + tw_h - tw_h * 0.22 + 0.1
 		_cyl(root, 0.26, 0.3, Vector3(0.0, ay + 0.15, az), mat["hull_dark"])
 		_rod(root, Vector3(0.0, ay + 0.3, az), Vector3(0.0, ay + 0.95, az - 0.9),
@@ -556,83 +728,210 @@ static func _build_fittings(root: Node3D, st: Stations, fit: Dictionary, tower: 
 			Vector3(0.0, st.top_y(0.10, half_h) + 0.1, -half_len + 2.0), 0.02, mat["brass"])
 		_rod(root, Vector3(0.0, deck_top + tw_h + 0.4, tw_z + tw_len * 0.3),
 			Vector3(0.0, st.top_y(0.94, half_h) + 0.1, half_len - 2.0), 0.02, mat["brass"])
+	# Крышки торпедных аппаратов: их видно на обшивке, а не только в разрезе.
+	var tubes: Variant = fit.get("torpedo_tubes", {})
+	if tubes is Dictionary and not (tubes as Dictionary).is_empty():
+		_torpedo_ports(root, st, tubes, half_len, half_beam, half_h, mat)
+	if bool(fit.get("skeg", false)):
+		_skeg(root, st, half_len, half_h, mat)
+	if bool(fit.get("bilge_keels", false)):
+		for side in [-1.0, 1.0]:
+			if cut and side < 0.0:
+				continue
+			_bilge_keel(root, st, half_len, half_beam, half_h, float(side), mat)
 	if bool(fit.get("era_details", true)):
-		_era_details(root, st, half_len, half_beam, half_h, mat, cut)
+		_era_details(root, st, half_len, half_beam, half_h, mat, cut, fit)
+
+
+## Бортовая цистерна: не «белая сигара» поверх обшивки, а прижатый к борту
+## обтекаемый буль с заострёнными оконечностями и горловинами сверху.
+static func _saddle_tank(root: Node3D, st: Stations, half_len: float, half_beam: float,
+		half_h: float, side: float, mat: Dictionary) -> void:
+	var material: Material = mat["hull"]
+	var t0 := 0.22
+	var t1 := 0.78
+	var radius := half_beam * 0.19
+	var y := -half_h * 0.16
+	var prev := Vector3.ZERO
+	var sections := 9
+	for i in sections:
+		var f := float(i) / float(sections - 1)
+		var t := lerpf(t0, t1, f)
+		var s := st.at(t)
+		var bulge := sin(f * PI)
+		var r := radius * clampf(0.35 + bulge * 0.8, 0.2, 1.0)
+		var x := float(side) * (half_beam * s.x - r * 0.45)
+		var p := Vector3(x, y, (t - 0.5) * 2.0 * half_len)
+		if i > 0:
+			_rod(root, prev, p, r, material)
+		prev = p
+	# Горловины/клапаны: на цистерне видно, что это танк, а не поплавок.
+	for f: float in [0.3, 0.5, 0.7]:
+		var t := lerpf(t0, t1, f)
+		var s := st.at(t)
+		var x := float(side) * (half_beam * s.x - radius * 0.2)
+		_cyl(root, radius * 0.16, 0.12,
+			Vector3(x, y + radius * 0.85, (t - 0.5) * 2.0 * half_len),
+			mat["hull_dark"], Vector3.ZERO, 8)
+
+## 4 — квадратом 2x2. Радиус ужимается под фактический обвод шпангоута.
+static func _torpedo_ports(root: Node3D, st: Stations, tubes: Dictionary, half_len: float,
+		half_beam: float, half_h: float, mat: Dictionary) -> void:
+	var bow := int(tubes.get("bow", 0))
+	var stern := int(tubes.get("stern", 0))
+	if bow > 0:
+		_tube_bank(root, st, bow, 0.045, -1.0, half_len, half_beam, half_h, mat)
+	if stern > 0:
+		_tube_bank(root, st, stern, 0.955, 1.0, half_len, half_beam, half_h, mat)
+
+
+static func _tube_bank(root: Node3D, st: Stations, count: int, t: float, dir: float,
+		half_len: float, half_beam: float, half_h: float, mat: Dictionary) -> void:
+	var s := st.at(t)
+	var z: float = (float(t) - 0.5) * 2.0 * half_len
+	var radius := clampf(half_beam * 0.095, 0.13, 0.42)
+	radius = minf(radius, half_beam * s.x * 0.44)
+	radius = minf(radius, half_h * s.y * 0.4)
+	if radius < 0.08:
+		return
+	var columns := 2 if count >= 4 else count
+	var rows := 2 if count >= 4 else 1
+	var spacing := radius * 2.0 + clampf(radius * 0.55, 0.07, 0.22)
+	var y0 := -half_h * 0.05
+	var placed := 0
+	for row in rows:
+		for col in columns:
+			if placed >= count:
+				break
+			var x := (float(col) - float(columns - 1) * 0.5) * spacing
+			var y := y0 + (float(row) - float(rows - 1) * 0.5) * spacing * 0.75
+			# Патрубок выступает из обшивки, внутри — тёмное зеркало крышки.
+			_cyl(root, radius, 0.18, Vector3(x, y, z + dir * 0.05), mat["hull_dark"],
+				Vector3(90.0, 0.0, 0.0), 12)
+			_cyl(root, radius * 0.68, 0.05, Vector3(x, y, z + dir * 0.15), mat["rust"],
+				Vector3(90.0, 0.0, 0.0), 12)
+			_cyl(root, radius * 0.18, 0.08, Vector3(x, y, z + dir * 0.18), mat["brass"],
+				Vector3(90.0, 0.0, 0.0), 8)
+			placed += 1
+
+
+## Кормовой киль-плавник: пластина под дейдвудом, защищает винт и руль.
+static func _skeg(root: Node3D, st: Stations, half_len: float, half_h: float,
+		mat: Dictionary) -> void:
+	var bottom := func(t: float) -> float:
+		var s := st.at(t)
+		return (s.z - s.y) * half_h
+	var sections: Array = []
+	for t: float in [0.78, 0.90, 0.985]:
+		var z: float = (t - 0.5) * 2.0 * half_len
+		var drop := 0.0
+		if t > 0.80:
+			drop = (t - 0.80) / 0.20 * half_h * 0.42
+		sections.append({
+			"z0": z, "z1": z, "w0": 0.05, "w1": 0.05,
+			"y0": bottom.call(t) + 0.02, "y1": bottom.call(t) - drop,
+		})
+	_loft_box(root, sections, mat["hull_dark"])
+
+
+## Скуловой киль: узкая лента по скуле, гасит качку на переходе.
+static func _bilge_keel(root: Node3D, st: Stations, half_len: float, half_beam: float,
+		half_h: float, side: float, mat: Dictionary) -> void:
+	var prev := Vector3.ZERO
+	for i in 9:
+		var t := lerpf(0.22, 0.80, float(i) / 8.0)
+		var s := st.at(t)
+		var p := Vector3(float(side) * half_beam * s.x * 0.74,
+			(s.z - s.y * 0.62) * half_h, (t - 0.5) * 2.0 * half_len)
+		if i > 0:
+			_rod(root, prev, p, clampf(half_beam * 0.012, 0.03, 0.09), mat["hull_dark"])
+		prev = p
 
 
 ## Подробности лодок 1890-х — 1910-х: штевни, люки, грибки вентиляции,
 ## кнехты, якорь в клюзе, леера вдоль палубы, флагшток. Это то, чего не
 ## хватало «гладкой сигаре»: масштаб деталей — от габаритов самой лодки.
 static func _era_details(root: Node3D, st: Stations, half_len: float, half_beam: float,
-		half_h: float, mat: Dictionary, cut: bool) -> void:
+		half_h: float, mat: Dictionary, cut: bool, fit := {}) -> void:
+	# Детали мельче на малых лодках: кнехт в 0.4 м на 16-метровом Holland —
+	# это уже тумба в человеческий рост. Масштаб — от полуширины корпуса.
+	var k := clampf(half_beam / 3.2, 0.45, 1.3)
 	# Штевни по концам: брус от днища до верхней палубы.
 	for t in [0.015, 0.985]:
 		var s := st.at(t)
 		var z: float = (float(t) - 0.5) * 2.0 * half_len
 		var top := (s.z + s.y) * half_h
 		var bottom := (s.z - s.y) * half_h
-		_box(root, Vector3(0.14, maxf(0.4, top - bottom), 0.45),
+		_box(root, Vector3(0.14 * k, maxf(0.4 * k, top - bottom), 0.45 * k),
 			Vector3(0.0, (top + bottom) * 0.5, z), mat["hull_dark"])
 	# Палубные люки (горловины с комингсом) — по ним спускались внутрь.
-	for t in [0.20, 0.50, 0.74]:
+	for lt in [0.20, 0.50, 0.74]:
+		var t := float(lt)
 		var top := st.top_y(t, half_h)
-		var z: float = (float(t) - 0.5) * 2.0 * half_len
-		_cyl(root, clampf(half_beam * 0.1, 0.16, 0.5), 0.14,
-			Vector3(0.0, top + 0.07, z), mat["deck_dark"], Vector3.ZERO, 10)
-		_cyl(root, clampf(half_beam * 0.035, 0.05, 0.16), 0.1,
-			Vector3(0.0, top + 0.16, z), mat["brass"], Vector3.ZERO, 8)
+		var z: float = (t - 0.5) * 2.0 * half_len
+		_cyl(root, clampf(half_beam * 0.1, 0.12, 0.5), 0.12 * k,
+			Vector3(0.0, top + 0.06 * k, z), mat["deck_dark"], Vector3.ZERO, 10)
+		_cyl(root, clampf(half_beam * 0.035, 0.04, 0.16), 0.1 * k,
+			Vector3(0.0, top + 0.14 * k, z), mat["brass"], Vector3.ZERO, 8)
 	# Вентиляционные грибки и кнехты по бортам.
 	for side in [-1.0, 1.0]:
 		if cut and side < 0.0:
 			continue
-		for t in [0.34, 0.62]:
+		for vt in [0.34, 0.62]:
+			var t := float(vt)
 			var s := st.at(t)
-			var z: float = (float(t) - 0.5) * 2.0 * half_len
+			var z: float = (t - 0.5) * 2.0 * half_len
 			var x := float(side) * half_beam * s.x * 0.55
 			var y := (s.z + s.y) * half_h
-			_cyl(root, 0.12, 0.22, Vector3(x, y + 0.11, z), mat["hull_dark"], Vector3.ZERO, 8)
-			_cyl(root, 0.2, 0.08, Vector3(x, y + 0.26, z), mat["hull_dark"], Vector3.ZERO, 8)
-		for t in [0.16, 0.86]:
+			_cyl(root, 0.11 * k, 0.2 * k, Vector3(x, y + 0.1 * k, z), mat["hull_dark"],
+				Vector3.ZERO, 8)
+			_cyl(root, 0.18 * k, 0.07 * k, Vector3(x, y + 0.23 * k, z), mat["hull_dark"],
+				Vector3.ZERO, 8)
+		for bt in [0.16, 0.86]:
+			var t := float(bt)
 			var s := st.at(t)
-			var z: float = (float(t) - 0.5) * 2.0 * half_len
+			var z: float = (t - 0.5) * 2.0 * half_len
 			var x := float(side) * half_beam * s.x * 0.6
-			var y := (s.z + s.y) * half_h + 0.18
+			var y := (s.z + s.y) * half_h + 0.12 * k
 			for i in 2:
-				_cyl(root, 0.09, 0.36, Vector3(x, y, z + float(i) * 0.5 - 0.25),
+				_cyl(root, 0.07 * k, 0.2 * k, Vector3(x, y, z + (float(i) * 0.5 - 0.25) * k),
 					mat["deck_dark"], Vector3.ZERO, 8)
 	# Якорь в носовом клюзе.
 	var anchor := st.at(0.06)
-	_box(root, Vector3(0.08, 0.7, 0.08),
+	_box(root, Vector3(0.08 * k, 0.7 * k, 0.08 * k),
 		Vector3(half_beam * anchor.x * 0.82, anchor.z * half_h, -half_len * 0.88), mat["hull_dark"])
-	_box(root, Vector3(0.1, 0.1, 0.5),
-		Vector3(half_beam * anchor.x * 0.82, anchor.z * half_h - 0.3, -half_len * 0.88), mat["hull_dark"])
+	_box(root, Vector3(0.1 * k, 0.1 * k, 0.5 * k),
+		Vector3(half_beam * anchor.x * 0.82, anchor.z * half_h - 0.3 * k, -half_len * 0.88),
+		mat["hull_dark"])
 	# Леера на носовом и кормовом участках палубы (надстройка в середине).
-	for side in [-1.0, 1.0]:
-		if cut and side < 0.0:
-			continue
-		_rail_run(root, st, half_len, half_beam, half_h, 0.14, 0.26, side, mat["brass"])
-		_rail_run(root, st, half_len, half_beam, half_h, 0.72, 0.88, side, mat["brass"])
+	if bool(fit.get("railings", true)):
+		for side in [-1.0, 1.0]:
+			if cut and side < 0.0:
+				continue
+			_rail_run(root, st, half_len, half_beam, half_h, 0.14, 0.26, side, mat["brass"], k)
+			_rail_run(root, st, half_len, half_beam, half_h, 0.72, 0.88, side, mat["brass"], k)
 	# Флагшток на корме.
 	var stern := st.at(0.97)
 	_rod(root, Vector3(0.0, stern.z * half_h, half_len * 0.94),
-		Vector3(0.0, stern.z * half_h + 1.6, half_len * 0.94), 0.03, mat["brass"])
+		Vector3(0.0, stern.z * half_h + 1.6 * k, half_len * 0.94), 0.03 * k, mat["brass"])
 
 
 ## Отрезок леера вдоль борта: стойки и две нитки по обводу.
 static func _rail_run(root: Node3D, st: Stations, half_len: float, half_beam: float,
-		half_h: float, t0: float, t1: float, side: float, material: Material) -> void:
+		half_h: float, t0: float, t1: float, side: float, material: Material,
+		k := 1.0) -> void:
 	var steps := 5
 	var prev_top := Vector3.ZERO
 	for i in steps + 1:
 		var t := lerpf(t0, t1, float(i) / float(steps))
 		var s := st.at(t)
-		var z: float = (float(t) - 0.5) * 2.0 * half_len
+		var z: float = (t - 0.5) * 2.0 * half_len
 		var x := side * half_beam * s.x * 0.7
 		var y := (s.z + s.y) * half_h
-		var top := Vector3(x, y + 0.85, z)
-		_rod(root, Vector3(x, y, z), top, 0.03, material)
+		var top := Vector3(x, y + 0.85 * k, z)
+		_rod(root, Vector3(x, y, z), top, 0.03 * k, material)
 		if i > 0:
-			_rod(root, prev_top, top, 0.025, material)
+			_rod(root, prev_top, top, 0.025 * k, material)
 		prev_top = top
 
 
@@ -811,11 +1110,45 @@ static func _build_interior(root: Node3D, spec: SubmarineSpec, half_len: float,
 			# из JSON: при изменении длины корпуса JSON-центр устаревает.
 			zc = (float(tower.get("t", 0.42)) - 0.5) * 2.0 * half_len
 			fy = deck_top + 0.05
-			h = maxf(1.2, float(tower.get("height_m", 3.4)) - 0.35)
+			# Высота комнаты — по рубке, а не «минимум 1.2 м»: у Holland VI
+			# рубка всего 1 м, и интерьер не должен торчать над ней.
+			h = clampf(float(tower.get("height_m", 3.4)) - 0.35, 0.55, 8.0)
 			hw = minf(tower_hw, half_beam * 0.85)
 			length = maxf(1.5, float(tower.get("length_m", 3.0)) - 0.6)
 		_room(root, zc, length, hw, fy, h, mat, cut)
 		_props(root, comp, zc, length, hw, fy, h, mat)
+		# Трап наверх: у ярусов выше нулевого он соединяет палубы, а не
+		# оставляет «этажи» изолированными.
+		if int(entry["level"]) > 0:
+			var z_start := zc - length * 0.5 + clampf(length * 0.22, 0.55, 1.3)
+			_ladder(root, z_start, hw, fy - storey, fy, mat)
+
+
+## Трап между ярусами: две тетивы, ступени и рамка люка в палубе — по нему
+## видно, что этажи связаны, а не нарисованы друг над другом.
+static func _ladder(root: Node3D, z: float, hw: float, y_bottom: float, y_top: float,
+		mat: Dictionary) -> void:
+	var rise := y_top - y_bottom
+	if rise < 0.5:
+		return
+	var run := clampf(rise * 0.5, 0.3, 1.0)
+	var half := clampf(hw * 0.25, 0.24, 0.42)
+	for side in [-1.0, 1.0]:
+		_rod(root, Vector3(float(side) * half, y_bottom, z),
+			Vector3(float(side) * half, y_top, z + run), 0.035, mat["brass"])
+	var steps := clampi(int(round(rise / 0.26)), 2, 8)
+	for i in steps:
+		var f := (float(i) + 0.5) / float(steps)
+		_box(root, Vector3(half * 2.0 + 0.08, 0.035, 0.18),
+			Vector3(0.0, lerpf(y_bottom, y_top, f), lerpf(z, z + run, f)),
+			mat["interior_dark"])
+	# Рамка люка: вокруг трапа видно проём, а не глухой лист палубы.
+	var z_mid := lerpf(z, z + run, 0.5)
+	for side in [-1.0, 1.0]:
+		_box(root, Vector3(half * 2.0 + 0.3, 0.05, 0.06),
+			Vector3(0.0, y_top + 0.02, z_mid + float(side) * 0.26), mat["brass"])
+		_box(root, Vector3(0.06, 0.05, 0.58),
+			Vector3(float(side) * (half + 0.13), y_top + 0.02, z_mid), mat["brass"])
 
 
 ## Палуба яруса: лист по обводу, чтобы в разрезе читались палубы.
@@ -867,9 +1200,13 @@ static func _room(root: Node3D, zc: float, room_len: float, inner_half_w: float,
 			_box(root, Vector3(panel_w, room_h, 0.07),
 				Vector3(float(sx) * (door_w * 0.5 + panel_w * 0.5), floor_y + room_h * 0.5, z_bulk),
 				mat["interior_dark"])
-		var lintel_h := maxf(0.12, room_h - 1.7)
-		_box(root, Vector3(door_w, lintel_h, 0.07),
-			Vector3(0.0, floor_y + 1.7 + lintel_h * 0.5, z_bulk), mat["interior_dark"])
+		# Перемычка идёт от верха двери до потолка: в низком ярусе она не
+		# должна висеть над палубой выше самого отсека.
+		var door_h := minf(1.7, maxf(0.5, room_h - 0.12))
+		var lintel_h := maxf(0.0, room_h - door_h)
+		if lintel_h > 0.02:
+			_box(root, Vector3(door_w, lintel_h, 0.07),
+				Vector3(0.0, floor_y + door_h + lintel_h * 0.5, z_bulk), mat["interior_dark"])
 
 
 static func _props(root: Node3D, comp: Dictionary, zc: float, room_len: float, hw: float,
@@ -1104,7 +1441,7 @@ static func _berths(root: Node3D, zc: float, room_len: float, hw: float, floor: 
 # --- Ходовые части: винт, кормовые рули, вертикальный руль ---
 
 static func _build_running_gear(parent: Node3D, spec: SubmarineSpec, half_len: float,
-		half_beam: float, half_h: float, mat: Dictionary) -> Dictionary:
+		half_beam: float, half_h: float, mat: Dictionary, fit := {}) -> Dictionary:
 	var root := _node(parent, "RunningGear")
 	# Кормовое оперение и винт масштабируются от габаритов: у малой лодки
 	# 16 м перья не должны быть размером с её половину.
@@ -1114,6 +1451,12 @@ static func _build_running_gear(parent: Node3D, spec: SubmarineSpec, half_len: f
 	# Вал и дейдвуд.
 	_rod(root, Vector3(0.0, 0.0, half_len * 0.55), Vector3(0.0, 0.0, half_len + 0.15),
 		clampf(half_beam * 0.03, 0.07, 0.4), mat["hull_dark"])
+	# Кронштейны вала: без них винт «висит в воздухе».
+	if bool(fit.get("shaft_struts", true)):
+		var strut_r := clampf(half_beam * 0.024, 0.045, 0.18)
+		for side in [-1.0, 1.0]:
+			_rod(root, Vector3(float(side) * half_beam * 0.52, -half_h * 0.30, half_len * 0.78),
+				Vector3(0.0, 0.0, half_len * 0.93), strut_r, mat["hull_dark"])
 
 	var planes := Node3D.new()
 	planes.name = "Planes"
