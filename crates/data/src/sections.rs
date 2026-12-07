@@ -968,4 +968,121 @@ mod tests {
             "излом не появился — прямой борт не построился"
         );
     }
+
+    /// Обводы VIIB из репозитория — то, что видно на снимках.
+    fn viib() -> Sections {
+        const SHAPE: &str = include_str!("../../../assets/boats/type_viib_shape.ron");
+        HullShape::from_ron(SHAPE)
+            .expect("обводы VIIB разбираются")
+            .generate()
+            .expect("обводы VIIB достраиваются")
+    }
+
+    /// Контур прочного корпуса на позиции `z` (между шпангоутами — по точкам).
+    ///
+    /// Оба набора сечений строятся одной функцией с одинаковым числом точек,
+    /// поэтому точки с одним индексом — это одна и та же точка обвода, и
+    /// сшивать их можно по индексу, а не по геометрии.
+    fn hull_outline_at(rings: &[SectionRing], z: f32) -> Option<Ring> {
+        if rings.len() < 2 || z < rings[0].z || z > rings[rings.len() - 1].z {
+            return None;
+        }
+        let next = rings.iter().position(|ring| ring.z >= z)?;
+        if next == 0 {
+            return Some(rings[0].outline.clone());
+        }
+        let (a, b) = (&rings[next - 1], &rings[next]);
+        assert_eq!(a.outline.len(), b.outline.len(), "контуры разной длины");
+        let span = b.z - a.z;
+        let t = if span.abs() > f32::EPSILON {
+            (z - a.z) / span
+        } else {
+            0.0
+        };
+        Some(
+            a.outline
+                .iter()
+                .zip(&b.outline)
+                .map(|(p, q)| [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t])
+                .collect(),
+        )
+    }
+
+    /// Точка внутри замкнутого контура: луч вправо, чётность пересечений.
+    fn inside(outline: &[Point], point: Point) -> bool {
+        let mut inside = false;
+        for i in 0..outline.len() {
+            let a = outline[i];
+            let b = outline[(i + 1) % outline.len()];
+            if (a[1] > point[1]) != (b[1] > point[1]) {
+                let t = (point[1] - a[1]) / (b[1] - a[1]);
+                if point[0] < a[0] + t * (b[0] - a[0]) {
+                    inside = !inside;
+                }
+            }
+        }
+        inside
+    }
+
+    /// Лёгкий корпус — надстройка над прочным, а не надутая оболочка вокруг.
+    ///
+    /// Верх лёгкого корпуса — палуба, и он законно шире прочного. А вот его
+    /// **низ** виден быть не должен: если нижняя ветвь контура выходит за
+    /// обшивку, под водой повисает плоская полка, и на снимке лодка читается
+    /// как мешок, накрытый сверху.
+    ///
+    /// Три условия: киль лёгкого корпуса внутри чужой обшивки; нижняя ветвь
+    /// выходит наружу **не более одного раза** (кромка, по которой обшивка
+    /// уходит в корпус, — одна линия, а не пила); палуба лежит **выше** верха
+    /// прочного корпуса, иначе он протыкает настил.
+    #[test]
+    fn the_light_hull_is_buried_in_the_pressure_hull() {
+        let sections = viib();
+        let mut checked = 0;
+        for ring in &sections.deck {
+            // Концы лёгкого корпуса выходят за прочный: там сравнивать не с чем.
+            let Some(hull) = hull_outline_at(&sections.hull, ring.z) else {
+                continue;
+            };
+            let hull_top = hull.iter().map(|point| point[1]).fold(f32::MIN, f32::max);
+            assert!(
+                ring.top() > hull_top + 0.02,
+                "z={:.1}: палуба {:.2} не выше прочного корпуса {:.2} — он проткнёт настил",
+                ring.z,
+                ring.top(),
+                hull_top
+            );
+
+            let chine = ring
+                .outline
+                .iter()
+                .enumerate()
+                .max_by(|a, b| a.1[0].total_cmp(&b.1[0]))
+                .map(|(index, _)| index)
+                .expect("у сечения есть точки");
+            let lower = &ring.outline[..=chine];
+
+            assert!(
+                inside(&hull, lower[0]),
+                "z={:.1}: киль лёгкого корпуса {:.2?} ниже прочного",
+                ring.z,
+                lower[0]
+            );
+            let mut left: Option<(usize, Point)> = None;
+            for (index, point) in lower.iter().enumerate() {
+                let here = inside(&hull, *point);
+                match left {
+                    None if !here => left = Some((index, *point)),
+                    Some((at, _)) if here => panic!(
+                        "z={:.1}: точка {index} снова вошла в корпус после выхода в {at} — \
+                         кромка обшивки рвётся: {point:.2?}",
+                        ring.z
+                    ),
+                    _ => {}
+                }
+            }
+            checked += 1;
+        }
+        assert!(checked > 30, "проверено всего {checked} сечений");
+    }
 }

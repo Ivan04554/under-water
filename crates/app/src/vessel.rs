@@ -160,17 +160,27 @@ pub fn setup_vessel(
             0.10,
         ),
     ];
+    // Настил — свой материал: палуба это лист поверх обшивки, и на снимке должно
+    // быть видно, где кончается борт. Светлее и шершавее стали борта: настил
+    // деревянный — доски поверх обшивки, как и делали на лодках тех лет.
+    let planking = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.33, 0.30, 0.24),
+        perceptual_roughness: 0.92,
+        metallic: 0.02,
+        ..default()
+    });
     for (name, rings, color, roughness, metallic) in shells {
         if rings.len() < 2 {
             continue;
         }
+        let Loft { shell, deck } = loft(rings);
         commands.spawn((
             // Имя и метка «это снаружи»: по ним разрез M4 спрячет лёгкий
             // корпус, оставив прочный, — резать меш не придётся.
             Name::new(name),
             Exterior,
             ChildOf(root),
-            Mesh3d(meshes.add(loft_mesh(rings))),
+            Mesh3d(meshes.add(shell)),
             MeshMaterial3d(materials.add(StandardMaterial {
                 base_color: color,
                 perceptual_roughness: roughness,
@@ -178,6 +188,15 @@ pub fn setup_vessel(
                 ..default()
             })),
         ));
+        if let Some(deck) = deck {
+            commands.spawn((
+                Name::new(format!("{name}_planking")),
+                Exterior,
+                ChildOf(root),
+                Mesh3d(meshes.add(deck)),
+                MeshMaterial3d(planking.clone()),
+            ));
+        }
     }
     let kit = detail::Kit::new(&mut meshes, &mut materials);
     detail::spawn(&mut commands, &sections, root, &kit);
@@ -189,27 +208,90 @@ pub fn setup_vessel(
     });
 }
 
+/// Меши лофта: обшивка и — если верх сечения плоский — настил отдельной лентой.
+///
+/// Палуба отделена от борта не геометрией (контур один и тот же), а материалом:
+/// настил — лист поверх обшивки, и на снимке должно быть видно, где кончается
+/// борт и начинается палуба. Дублировать поверхность, подняв её на пару
+/// сантиметров, значило бы ловить z-fighting и ступеньки на седловатости;
+/// поэтому плоская полоса верха просто вырезается из обшивки и уходит в свой меш.
+struct Loft {
+    /// Борта и днище, с заглушками на концах.
+    shell: Mesh,
+    /// Настил: плоский верх сечения. `None`, если верх сходится в диаметраль
+    /// (прочный корпус) — крыть нечего.
+    deck: Option<Mesh>,
+}
+
 /// Меш лофтом по сечениям: кольца, сшитые в ленту, плюс заглушки на концах.
 ///
 /// Строится из той же таблицы, что уходит в [`Hull`]: если контур кривой, то
 /// кривым будет и то, что видно, и то, что плавает.
 ///
-/// Лента рвётся на **скуловом шве** — в точках наибольшей полуширины. Вершины
-/// там дублируются, поэтому нормали по обе стороны шва считаются отдельно, и
-/// излом борта виден как ребро, а не как мягкий перегиб: сглаживание нормалей
-/// через общую вершину съело бы его так же, как съедало скулу суперэллипса.
-fn loft_mesh(rings: &[SectionRing]) -> Mesh {
+/// Лента рвётся на **скуловом шве** — в точках наибольшей полуширины — и на
+/// **кромках настила**. Вершины там дублируются, поэтому нормали по обе стороны
+/// шва считаются отдельно, и излом борта виден как ребро, а не как мягкий
+/// перегиб: сглаживание нормалей через общую вершину съело бы его так же, как
+/// съедало скулу суперэллипса.
+fn loft(rings: &[SectionRing]) -> Loft {
+    // Полосы режет срединное сечение: у штевней контур вырожден, а структура
+    // полос у всех сечений набора одна и та же — она задана построением.
+    let bands = bands(&rings[rings.len() / 2].outline);
+    let shell = band_mesh(rings, &bands.shell, true);
+    let deck = bands
+        .deck
+        .map(|band| band_mesh(rings, std::slice::from_ref(&band), false));
+    Loft { shell, deck }
+}
+
+/// Полосы ленты: обшивка (более одной — когда есть скула и настил) и настил.
+#[derive(Debug)]
+struct Bands {
+    /// Полосы обшивки: (от, до) включительно; `до` может быть ≥ длины кольца —
+    /// лента замыкается через остаток.
+    shell: Vec<(usize, usize)>,
+    /// Полоса настила, если верх плоский.
+    deck: Option<(usize, usize)>,
+}
+
+/// Разложить кольцо на полосы: днище, два борта, настил.
+fn bands(outline: &[[f32; 2]]) -> Bands {
+    let ring = outline.len();
+    // Сечение сходится в диаметраль (нос прочного корпуса): рвать нечего.
+    let Some((starboard, port)) = chine_seams(outline) else {
+        return Bands {
+            shell: vec![(0, ring)],
+            deck: None,
+        };
+    };
+    let Some((first, last)) = planking_edges(outline) else {
+        // Настила нет: борт и палуба — одна лента через верх.
+        return Bands {
+            shell: vec![(starboard, port), (port, starboard + ring)],
+            deck: None,
+        };
+    };
+    Bands {
+        shell: vec![
+            // Правый борт: от скулы к кромке настила.
+            (starboard, first),
+            // Днище: через киль под другой борт.
+            (port, starboard + ring),
+            // Левый борт: от кромки настила к скуле.
+            (last, port),
+        ],
+        deck: Some((first, last)),
+    }
+}
+
+/// Лента по полосам. У каждой полосы свои вершины: на швах нормали ломаются, и
+/// ребро скулы не сглаживается.
+fn band_mesh(rings: &[SectionRing], bands: &[(usize, usize)], caps: bool) -> Mesh {
     let ring = rings[0].outline.len();
     let mut positions: Vec<[f32; 3]> = Vec::new();
     let mut indices: Vec<u32> = Vec::new();
 
-    // Две полосы — ниже и выше скулы. Без скулы (сечение сходится в диаметрали)
-    // остаётся одна замкнутая полоса, как раньше.
-    let bands: Vec<(usize, usize)> = match chine_seams(&rings[0].outline) {
-        Some((starboard, port)) => vec![(starboard, port), (port, starboard + ring)],
-        None => vec![(0, ring)],
-    };
-    for (from, to) in bands {
+    for &(from, to) in bands {
         let width = to - from + 1;
         let base = positions.len() as u32;
         for section in rings {
@@ -231,22 +313,24 @@ fn loft_mesh(rings: &[SectionRing]) -> Mesh {
 
     // Заглушки: веер от центра первого и последнего сечения. Свои вершины:
     // иначе нормали заглушки размазались бы по борту и дали блик на носу.
-    for (index, is_first) in [(0_usize, true), (rings.len() - 1, false)] {
-        let section = &rings[index];
-        let center = ring_center(section);
-        let center_index = positions.len() as u32;
-        positions.push([center[0], center[1], section.z]);
-        let base = positions.len() as u32;
-        for point in &section.outline {
-            positions.push([point[0], point[1], section.z]);
-        }
-        for k in 0..ring {
-            let a = base + k as u32;
-            let b = base + ((k + 1) % ring) as u32;
-            if is_first {
-                indices.extend_from_slice(&[center_index, b, a]);
-            } else {
-                indices.extend_from_slice(&[center_index, a, b]);
+    if caps {
+        for (index, is_first) in [(0_usize, true), (rings.len() - 1, false)] {
+            let section = &rings[index];
+            let center = ring_center(section);
+            let center_index = positions.len() as u32;
+            positions.push([center[0], center[1], section.z]);
+            let base = positions.len() as u32;
+            for point in &section.outline {
+                positions.push([point[0], point[1], section.z]);
+            }
+            for k in 0..ring {
+                let a = base + k as u32;
+                let b = base + ((k + 1) % ring) as u32;
+                if is_first {
+                    indices.extend_from_slice(&[center_index, b, a]);
+                } else {
+                    indices.extend_from_slice(&[center_index, a, b]);
+                }
             }
         }
     }
@@ -259,6 +343,38 @@ fn loft_mesh(rings: &[SectionRing]) -> Mesh {
     mesh.insert_indices(Indices::U32(indices));
     mesh.compute_normals();
     mesh
+}
+
+/// Полоса настила: две кромки палубы и точка на диаметрали между ними.
+///
+/// Верх сечения строится как «кромка палубы → точка на диаметрали → другая
+/// кромка», поэтому настил — ровно эта полоса. Нет её у прочного корпуса: он
+/// сходится в диаметраль с полушириной 2 см, и «палубой» там была бы щель.
+fn planking_edges(outline: &[[f32; 2]]) -> Option<(usize, usize)> {
+    /// Настил уже 15 см — это не палуба, а кромка.
+    const MIN_WIDTH: f32 = 0.15;
+
+    let top = outline
+        .iter()
+        .map(|point| point[1])
+        .fold(f32::MIN, f32::max);
+    let mut starboard = (0_usize, f32::MIN);
+    let mut port = (0_usize, f32::MAX);
+    for (index, point) in outline.iter().enumerate() {
+        if (point[1] - top).abs() > 1.0e-3 {
+            continue;
+        }
+        if point[0] > starboard.1 {
+            starboard = (index, point[0]);
+        }
+        if point[0] < port.1 {
+            port = (index, point[0]);
+        }
+    }
+    if starboard.1 - port.1 < MIN_WIDTH {
+        return None;
+    }
+    Some((starboard.0, port.0))
 }
 
 /// Индексы скуловых швов: правый борт и его зеркало.
@@ -466,7 +582,7 @@ pub fn update_hud(vessel: Res<Vessel>, mut hud: Query<&mut Text, With<Hud>>) {
     };
 
     *text = Text::new(format!(
-        "UNDER WATER · M3 — корпус Type VIIB со скулой и килем\n\
+        "UNDER WATER · M3 — корпус Type VIIB: скула, киль, настил, мостик\n\
          Глубина под килем: {depth:>6.1} м   (приказ {target:.0} м)\n\
          Дифферент: {:>6.1}°   Крен: {:>5.1}°\n\
          Ход: {:>4.1} м/с ({:>4.1} уз, {drive})\n\
@@ -563,11 +679,62 @@ mod tests {
         assert_eq!(moved, base);
     }
 
+    /// Лофт не выходит за свои же сечения.
+    ///
+    /// Полосы режутся по индексам кольца, и ошибка в индексах даёт не «кривой
+    /// борт», а треугольник, улетевший на другой конец лодки. Поэтому проверка
+    /// простая: все вершины меша лежат в габарите набора сечений.
+    #[test]
+    fn the_loft_stays_inside_its_sections() {
+        use bevy::mesh::VertexAttributeValues;
+        use game_data::sections::HullShape;
+
+        const SHAPE: &str = include_str!("../../../assets/boats/type_viib_shape.ron");
+        let sections = HullShape::from_ron(SHAPE)
+            .expect("обводы VIIB разбираются")
+            .generate()
+            .expect("обводы VIIB достраиваются");
+        for (name, rings) in [
+            ("прочный корпус", &sections.hull),
+            ("лёгкий корпус", &sections.deck),
+            ("рубка", &sections.tower),
+        ] {
+            let (mut low, mut high) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+            for ring in rings {
+                for point in &ring.outline {
+                    low = low.min(Vec3::new(point[0], point[1], ring.z));
+                    high = high.max(Vec3::new(point[0], point[1], ring.z));
+                }
+            }
+            let Loft { shell, deck } = loft(rings);
+            for (band, mesh) in [("обшивка", Some(&shell)), ("настил", deck.as_ref())]
+            {
+                let Some(mesh) = mesh else { continue };
+                let Some(VertexAttributeValues::Float32x3(positions)) =
+                    mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+                else {
+                    continue;
+                };
+                for position in positions {
+                    let point = Vec3::from(*position);
+                    assert!(
+                        point.cmpge(low - Vec3::splat(1e-3)).all()
+                            && point.cmple(high + Vec3::splat(1e-3)).all(),
+                        "{name}, {band}: вершина {point:?} вне габарита {low:?}..{high:?}"
+                    );
+                }
+            }
+        }
+    }
+
     /// Скуловой шов: на скуле вершины разведены, и нормали по обе стороны
     /// расходятся. Иначе сглаживание через общую вершину съедает излом, и борт
     /// снова выглядит мягким перегибом — как было с суперэллипсом.
+    ///
+    /// Там же проверяется настил: плоская полоса верха уходит в отдельный меш
+    /// (своим материалом), а не остаётся частью обшивки.
     #[test]
-    fn loft_keeps_the_chine_edge_hard() {
+    fn loft_keeps_the_chine_edge_hard_and_the_deck_flat() {
         use bevy::mesh::VertexAttributeValues;
         use game_data::sections::HullShape;
 
@@ -586,24 +753,19 @@ mod tests {
         let mid_z = rings[mid].z;
         let ring = rings[mid].outline.len();
 
-        let mesh = loft_mesh(rings);
+        let Loft { shell, deck } = loft(rings);
+        let deck = deck.expect("плоский верх лёгкого корпуса не отделён в настил");
         let Some(VertexAttributeValues::Float32x3(positions)) =
-            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+            shell.attribute(Mesh::ATTRIBUTE_POSITION)
         else {
-            panic!("у меша нет позиций");
+            panic!("у меша обшивки нет позиций");
         };
         let Some(VertexAttributeValues::Float32x3(normals)) =
-            mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+            shell.attribute(Mesh::ATTRIBUTE_NORMAL)
         else {
-            panic!("у меша нет нормалей");
+            panic!("у меша обшивки нет нормалей");
         };
 
-        assert!(
-            positions.len() > rings.len() * ring,
-            "шов не разведён: вершин {} при {} точках колец",
-            positions.len(),
-            rings.len() * ring
-        );
         // Последние вершины меша — заглушки (центр + кольцо на каждом конце):
         // у них та же точка скулы, но своя нормаль. Сравниваем только ленты.
         let caps = 2 * (ring + 1);
@@ -633,5 +795,29 @@ mod tests {
             "нормали на скуле почти совпадают ({:.1}°) — излом сглажен",
             angle.to_degrees()
         );
+
+        // Настил: три точки на сечение (кромка, диаметраль, кромка) и нормали
+        // вверх — это лист палубы, а не кривой борт.
+        let Some(VertexAttributeValues::Float32x3(deck_positions)) =
+            deck.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("у настила нет позиций");
+        };
+        let Some(VertexAttributeValues::Float32x3(deck_normals)) =
+            deck.attribute(Mesh::ATTRIBUTE_NORMAL)
+        else {
+            panic!("у настила нет нормалей");
+        };
+        assert_eq!(
+            deck_positions.len(),
+            rings.len() * 3,
+            "настил не по три точки на сечение"
+        );
+        for normal in deck_normals {
+            assert!(
+                normal[1] > 0.95,
+                "настил не горизонтален: нормаль {normal:?}"
+            );
+        }
     }
 }

@@ -42,6 +42,15 @@ pub fn deck(sections: &Sections, z: f32) -> Deck {
     } else {
         &sections.deck
     };
+    structure_top(rings, z)
+}
+
+/// Верх произвольного набора сечений на позиции `z`: настил, его полуширина, низ.
+///
+/// Одна функция и на палубу корпуса, и на верх рубки: и то и другое — «верх
+/// набора», и считать его надо одинаково, иначе ограждение мостика встанет не
+/// по той линии, по которой нарисован настил.
+fn structure_top(rings: &[SectionRing], z: f32) -> Deck {
     match rings.len() {
         0 => Deck {
             y: 0.0,
@@ -152,14 +161,19 @@ pub enum Shape {
     Cylinder,
 }
 
-/// Из чего деталь: сталь или бронза.
+/// Из чего деталь: сталь, бронза или конструкция рубки.
 ///
 /// Винты на VIIB бронзовые, и это не только историческая правда: на тёмном
 /// корпусе стальной винт сливается с обшивкой, а бронза читается.
+///
+/// Ограждение мостика и площадка наблюдателей — [`Finish::Structure`]: это
+/// продолжение рубки, а не навесное оборудование. Тёмной сталью они читались
+/// чёрной решёткой поверх светлой рубки; материал рубки связывает их с ней.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Finish {
     Steel,
     Bronze,
+    Structure,
 }
 
 /// Деталь навесного оборудования в координатах корпуса.
@@ -280,58 +294,125 @@ pub fn layout(sections: &Sections) -> Vec<Part> {
         );
     }
 
-    // --- Рубка: ограждение мостика, перископы, люк ---
-    if let (Some(front), Some(back)) = (sections.tower.first(), sections.tower.last()) {
-        let top = sections
+    // --- Рубка: мостик, площадка наблюдателей, перископы, люк ---
+    //
+    // Верх рубки — не крыша, а открытый мостик: по нему ходят и на нём стоят у
+    // ограждения. Раньше по верху лежали четыре прямых бруска во всю длину
+    // рубки, 5 см толщиной и 32 см высотой: кромка верха в плане сужается к
+    // концам, бруски её не повторяли — и на снимке это читалось как забор,
+    // положенный на крышу, а не как ограждение мостика.
+    //
+    // Теперь: бульверк по кромке плоской части верха, лобовой щит с
+    // волноотбойником, кормовой порог и за ним — площадка наблюдателей
+    // («винтергартен») со своим леером, на полметра ниже мостика.
+    if let Some(back) = sections.tower.last() {
+        let at = |z: f32| structure_top(&sections.tower, z);
+        let crest = sections
             .tower
             .iter()
             .map(SectionRing::top)
             .fold(f32::MIN, f32::max);
-        let bridge_z = (front.z + back.z) * 0.5;
-        let bridge_len = back.z - front.z;
-        let bridge_half = top_half_beam(back).max(top_half_beam(front));
-        // Ограждение мостика — низкий волноотбойник, а не надстройка: при
-        // высоте в полметра он читается на снимке как второй ярус рубки.
-        let bulwark = 0.32;
-        let bulwark_y = top + bulwark * 0.5;
-        for (side, x) in [("port", bridge_half), ("starboard", -bridge_half)] {
+        // Мостик — плоская часть верха: не ниже 15 см от гребня рубки. Дальше
+        // к корме верх сходит, и там уже площадка наблюдателей.
+        let flat: Vec<&SectionRing> = sections
+            .tower
+            .iter()
+            .filter(|ring| ring.top() >= crest - 0.15)
+            .collect();
+        if let (Some(&bridge_front), Some(&bridge_back)) = (flat.first(), flat.last()) {
+            let (from, to) = (bridge_front.z, bridge_back.z);
+            // Бульверк — стенка, а не прут: 5 см в кадре не читаются, а 10 см и
+            // высота по грудь дают второй ярус, который видно с борта.
+            let bulwark_height = 0.55;
+            let bulwark_thickness = 0.10;
+            let inset = 0.05;
+            let step = 0.6;
+            for (side, sign) in [("port", 1.0_f32), ("starboard", -1.0)] {
+                let mut z = from;
+                let mut index = 0;
+                while z < to - 1e-3 {
+                    let next = (z + step).min(to);
+                    let (a, b) = (at(z), at(next));
+                    let start = Vec3::new(sign * (a.half_beam - inset), a.y, z);
+                    let end = Vec3::new(sign * (b.half_beam - inset), b.y, next);
+                    let along = end - start;
+                    push(
+                        &format!("bridge_bulwark_{side}_{index:02}"),
+                        boxed,
+                        start + along * 0.5 + Vec3::Y * bulwark_height * 0.5,
+                        Quat::from_rotation_arc(Vec3::Z, along.normalize()),
+                        Vec3::new(bulwark_thickness, bulwark_height, along.length()),
+                    );
+                    // Привальный брус поверх стенки: без него бульверк читается
+                    // набором отдельных панелей, а с ним — одной стеной.
+                    push(
+                        &format!("bridge_cap_{side}_{index:02}"),
+                        boxed,
+                        start + along * 0.5 + Vec3::Y * (bulwark_height + 0.03),
+                        Quat::from_rotation_arc(Vec3::Z, along.normalize()),
+                        Vec3::new(bulwark_thickness + 0.06, 0.06, along.length()),
+                    );
+                    z = next;
+                    index += 1;
+                }
+            }
+            let fore = at(from);
+            let fore_half = (fore.half_beam - inset).max(0.12);
             push(
-                &format!("bridge_bulwark_{side}"),
+                "bridge_screen",
                 boxed,
-                Vec3::new(x, bulwark_y, bridge_z),
+                Vec3::new(0.0, fore.y + 0.34, from + 0.05),
                 Quat::IDENTITY,
-                Vec3::new(0.05, bulwark, bridge_len),
+                Vec3::new(2.0 * fore_half, 0.68, bulwark_thickness),
             );
-        }
-        for (side, z) in [("forward", front.z), ("aft", back.z)] {
+            // Волноотбойник — наклонённый назад лист поверх лобового щита:
+            // узнаваемая деталь VIIB, без него мостик читается коробкой.
             push(
-                &format!("bridge_bulwark_{side}"),
+                "bridge_wind_deflector",
                 boxed,
-                Vec3::new(0.0, bulwark_y, z),
-                Quat::IDENTITY,
-                Vec3::new(2.0 * bridge_half, bulwark, 0.05),
+                Vec3::new(0.0, fore.y + 0.80, from - 0.02),
+                Quat::from_rotation_x(0.5),
+                Vec3::new(2.0 * fore_half, 0.26, 0.05),
             );
-        }
-        push(
-            "bridge_hatch",
-            boxed,
-            Vec3::new(0.0, top + 0.03, bridge_z),
-            Quat::IDENTITY,
-            Vec3::new(0.62, 0.06, 0.62),
-        );
-        // Перископы: атаки — впереди, зенитный — сзади. Опущены, как на
-        // стоянке, поэтому над мостиком торчат короткие стволы.
-        for (name, z) in [
-            ("periscope_attack", front.z + 0.9),
-            ("periscope_sky", back.z - 0.9),
-        ] {
+            let aft = at(to);
             push(
-                name,
-                tube,
-                Vec3::new(0.0, top + 0.45, z),
+                "bridge_sill",
+                boxed,
+                Vec3::new(0.0, aft.y + 0.10, to),
                 Quat::IDENTITY,
-                Vec3::new(0.14, 0.90, 0.14),
+                Vec3::new(2.0 * (aft.half_beam - inset).max(0.12), 0.20, 0.08),
             );
+            let hatch_z = 0.5 * (from + to);
+            push(
+                "bridge_hatch",
+                boxed,
+                Vec3::new(0.0, at(hatch_z).y + 0.03, hatch_z),
+                Quat::IDENTITY,
+                Vec3::new(0.62, 0.06, 0.62),
+            );
+            // Перископы: атаки — впереди, зенитный — сзади. Опущены, как на
+            // стоянке, поэтому над ограждением торчат короткие стволы.
+            for (name, z) in [
+                ("periscope_attack", from + 1.1),
+                ("periscope_sky", to - 0.55),
+            ] {
+                push(
+                    name,
+                    tube,
+                    Vec3::new(0.0, at(z).y + 0.45, z),
+                    Quat::IDENTITY,
+                    Vec3::new(0.14, 0.90, 0.14),
+                );
+            }
+            for part in wintergarten(back.z, to, &at) {
+                push(
+                    &part.name,
+                    part.shape,
+                    part.translation,
+                    part.rotation,
+                    part.scale,
+                );
+            }
         }
     }
 
@@ -533,23 +614,109 @@ pub fn layout(sections: &Sections) -> Vec<Part> {
         }
     }
 
-    // Винты — бронза, остальное — сталь. Красится здесь, а не в каждом
-    // `push`: деталей много, а из бронзы ровно винты.
+    // Винты — бронза, ограждение мостика — металл рубки, остальное — сталь.
+    // Красится здесь, а не в каждом `push`: деталей много, а исключений мало.
     for part in &mut parts {
         if part.name.starts_with("propeller") {
             part.finish = Finish::Bronze;
+        } else if part.name.starts_with("bridge_") || part.name.starts_with("wintergarten_") {
+            part.finish = Finish::Structure;
         }
     }
 
     parts
 }
 
-/// Меши и материалы навесного: два единичных примитива и две стали.
+/// Леер площадки наблюдателей за мостиком.
+///
+/// У VIIB за мостиком остаётся полка верха рубки, обнесённая низким леером:
+/// оттуда смотрят по сторонам, когда лодка идёт в надводном положении. Стойки
+/// стоят по кромке настила (тот же [`structure_top`], что и у мостика), а
+/// тетивы идут отрезками между стойками: кромка в плане кривая, и одна прямая
+/// планка ушла бы внутрь рубки.
+///
+/// Отдельной функцией, потому что это единственный узел навесного, который
+/// целиком живёт на верху рубки: держать его в общем `layout` — значит
+/// утопить в трёхстах строках.
+fn wintergarten(stern_z: f32, bridge_aft_z: f32, at: &impl Fn(f32) -> Deck) -> Vec<Part> {
+    let rail_height = 0.46;
+    let post_thickness = 0.10;
+    let rail_thickness = 0.08;
+    let mut parts = Vec::new();
+    let mut push = |name: String, shape: Shape, translation: Vec3, rotation: Quat, scale: Vec3| {
+        parts.push(Part {
+            name,
+            shape,
+            finish: Finish::Steel,
+            translation,
+            rotation,
+            scale,
+        });
+    };
+
+    // Три стойки на борт: у порога мостика, посередине и в кормовом срезе.
+    let stops = [
+        bridge_aft_z + 0.20,
+        0.5 * (bridge_aft_z + stern_z),
+        stern_z - 0.12,
+    ];
+    let mut aft_corners: Vec<Vec3> = Vec::new();
+    for (side, sign) in [("port", 1.0_f32), ("starboard", -1.0)] {
+        let mut posts: Vec<Vec3> = Vec::new();
+        for (index, z) in stops.iter().enumerate() {
+            let point = at(*z);
+            let x = sign * (point.half_beam - 0.06).max(0.10);
+            push(
+                format!("wintergarten_{side}_post_{index:02}"),
+                Shape::Cylinder,
+                Vec3::new(x, point.y + rail_height * 0.5, *z),
+                Quat::IDENTITY,
+                Vec3::new(post_thickness, rail_height, post_thickness),
+            );
+            posts.push(Vec3::new(x, point.y, *z));
+        }
+        for (index, pair) in posts.windows(2).enumerate() {
+            for (level, height) in [("top", 0.42_f32), ("mid", 0.22)] {
+                let along = pair[1] - pair[0];
+                push(
+                    format!("wintergarten_{side}_{level}_{index:02}"),
+                    Shape::Box,
+                    pair[0] + along * 0.5 + Vec3::Y * height,
+                    Quat::from_rotation_arc(Vec3::Z, along.normalize()),
+                    Vec3::new(rail_thickness, rail_thickness, along.length()),
+                );
+            }
+        }
+        aft_corners.push(posts[posts.len() - 1]);
+    }
+
+    // Кормовая тетива замыкает леер поперёк: без неё площадка открыта в корму
+    // и читается просто полкой на верху рубки.
+    for (level, height) in [("top", 0.42_f32), ("mid", 0.22)] {
+        let (port, starboard) = (aft_corners[0], aft_corners[1]);
+        push(
+            format!("wintergarten_aft_{level}"),
+            Shape::Box,
+            Vec3::new(
+                0.5 * (port.x + starboard.x),
+                0.5 * (port.y + starboard.y) + height,
+                port.z,
+            ),
+            Quat::IDENTITY,
+            Vec3::new((port.x - starboard.x).abs(), rail_thickness, rail_thickness),
+        );
+    }
+
+    parts
+}
+
+/// Меши и материалы навесного: два единичных примитива и три металла.
 pub struct Kit {
     pub cube: Handle<Mesh>,
     pub cylinder: Handle<Mesh>,
     pub steel: Handle<StandardMaterial>,
     pub bronze: Handle<StandardMaterial>,
+    pub structure: Handle<StandardMaterial>,
 }
 
 impl Kit {
@@ -572,6 +739,15 @@ impl Kit {
                 metallic: 0.80,
                 ..default()
             }),
+            // Тон рубки, но своя ручка: ограждение мостика — её продолжение,
+            // однако шов между лофтом и навесным должен читаться, иначе
+            // ограждение «срастается» с рубкой в одну литую форму.
+            structure: materials.add(StandardMaterial {
+                base_color: Color::srgb(0.22, 0.23, 0.22),
+                perceptual_roughness: 0.70,
+                metallic: 0.30,
+                ..default()
+            }),
         }
     }
 
@@ -579,6 +755,7 @@ impl Kit {
         match finish {
             Finish::Steel => self.steel.clone(),
             Finish::Bronze => self.bronze.clone(),
+            Finish::Structure => self.structure.clone(),
         }
     }
 }
@@ -838,5 +1015,117 @@ mod tests {
         }
         assert_eq!(bollards, 4, "кнехтов {bollards}");
         assert_eq!(fairleads, 4, "киповых планок {fairleads}");
+    }
+
+    /// Мостик — открытая рубка, а не забор на крыше.
+    ///
+    /// Бульверк стоит **по кромке** плоской части верха: низ на настиле, сам он
+    /// не шире настила и не ниже пояса. Раньше это были две прямые балки во всю
+    /// длину рубки: кромка верха сужается к концам, балки её не повторяли — и на
+    /// снимке получался забор, лежащий поверх крыши.
+    #[test]
+    fn the_bridge_bulwark_stands_on_the_roof_edge() {
+        let sections = sections();
+        let parts = layout(&sections);
+        let mut segments = 0;
+        for part in &parts {
+            if !part.name.starts_with("bridge_bulwark_") {
+                continue;
+            }
+            segments += 1;
+            let point = structure_top(&sections.tower, part.translation.z);
+            let height = part.scale.y;
+            let base = part.translation.y - height * 0.5;
+            assert!(
+                (base - point.y).abs() < 0.05,
+                "{}: низ {base:.2}, верх рубки {:.2}",
+                part.name,
+                point.y
+            );
+            assert!(
+                height > 0.4,
+                "{}: ограждение высотой {height:.2} — это полка, а не стенка",
+                part.name
+            );
+            let reach = reach(part).x;
+            assert!(
+                part.translation.x.abs() + reach <= point.half_beam + 0.05,
+                "{} свисает с кромки: x {:.2} + {reach:.2} против кромки {:.2}",
+                part.name,
+                part.translation.x,
+                point.half_beam
+            );
+        }
+        assert!(segments >= 6, "стенок бульверка всего {segments}");
+        // Лобовой щит, волноотбойник и кормовой порог — то, что делает верх
+        // рубки мостиком, а не площадкой с бортиком.
+        for name in ["bridge_screen", "bridge_wind_deflector", "bridge_sill"] {
+            assert!(
+                parts.iter().any(|part| part.name == name),
+                "нет детали {name}"
+            );
+        }
+    }
+
+    /// Площадка наблюдателей: леер в корме верха рубки, стойки — на настиле.
+    #[test]
+    fn the_wintergarten_is_railed_aft_of_the_bridge() {
+        let sections = sections();
+        let parts = layout(&sections);
+        let crest = sections
+            .tower
+            .iter()
+            .map(SectionRing::top)
+            .fold(f32::MIN, f32::max);
+        let bridge_aft = sections
+            .tower
+            .iter()
+            .filter(|ring| ring.top() >= crest - 0.15)
+            .map(|ring| ring.z)
+            .fold(f32::MIN, f32::max);
+
+        let mut posts = 0;
+        for part in &parts {
+            if !part.name.starts_with("wintergarten_") || part.name.contains("_top_") {
+                continue;
+            }
+            if part.name.contains("_mid_") || part.name.starts_with("wintergarten_aft_") {
+                continue;
+            }
+            posts += 1;
+            let point = structure_top(&sections.tower, part.translation.z);
+            let height = part.scale.y;
+            let base = part.translation.y - height * 0.5;
+            assert!(
+                (base - point.y).abs() < 0.03,
+                "{}: низ {base:.2}, верх рубки {:.2}",
+                part.name,
+                point.y
+            );
+            assert!(
+                (0.35..=0.60).contains(&height),
+                "{}: стойка высотой {height:.2}",
+                part.name
+            );
+            assert!(
+                part.translation.x.abs() <= point.half_beam,
+                "{} за кромкой настила: x {:.2}, кромка {:.2}",
+                part.name,
+                part.translation.x,
+                point.half_beam
+            );
+            assert!(
+                part.translation.z > bridge_aft,
+                "{} стоит впереди мостика: z {:.2}, срез мостика {bridge_aft:.2}",
+                part.name,
+                part.translation.z
+            );
+        }
+        assert!(posts >= 6, "стоек площадки всего {posts}");
+        let aft_rails = parts
+            .iter()
+            .filter(|part| part.name.starts_with("wintergarten_aft_"))
+            .count();
+        assert_eq!(aft_rails, 2, "кормовая тетива не замкнута: {aft_rails}");
     }
 }
