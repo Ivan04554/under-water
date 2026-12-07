@@ -582,7 +582,7 @@ pub fn update_hud(vessel: Res<Vessel>, mut hud: Query<&mut Text, With<Hud>>) {
     };
 
     *text = Text::new(format!(
-        "UNDER WATER · M3 — корпус Type VIIB: скула, киль, настил, мостик\n\
+        "UNDER WATER · M3 — корпус Type VIIB: скула, киль, настил, мостик, навесное\n\
          Глубина под килем: {depth:>6.1} м   (приказ {target:.0} м)\n\
          Дифферент: {:>6.1}°   Крен: {:>5.1}°\n\
          Ход: {:>4.1} м/с ({:>4.1} уз, {drive})\n\
