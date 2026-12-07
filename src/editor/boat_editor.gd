@@ -908,7 +908,10 @@ func _scan_boats() -> void:
 	var files: Array = DirAccess.get_files_at(SPEC_DIR)
 	files.sort()
 	var want := _boat_arg
-	if want.is_empty() and files.has("ss_kraken_1.json"):
+	# По умолчанию открываем реальную лодку эпохи (Type VIIC), а не прототип.
+	if want.is_empty() and files.has("u96_1941.json"):
+		want = "u96_1941.json"
+	elif want.is_empty() and files.has("ss_kraken_1.json"):
 		want = "ss_kraken_1.json"
 	var opened := false
 	for file: String in files:
