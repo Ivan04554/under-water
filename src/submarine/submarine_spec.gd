@@ -12,6 +12,9 @@ var role := ""
 var length_m := 50.0
 var beam_m := 6.0
 var height_m := 6.0
+## Осадка, м: по ней красится ватерлиния — антифоулинг, чёрный поясок.
+## Если в JSON её нет, берём 0.78 высоты корпуса.
+var draft_m := 4.7
 var volume_m3 := 600.0
 var dry_mass_kg := 550000.0
 var crush_depth_m := 150.0
@@ -94,6 +97,8 @@ static func from_dict(data: Dictionary) -> SubmarineSpec:
 	spec.length_m = _num(hull, "length_m", spec.length_m)
 	spec.beam_m = _num(hull, "beam_m", spec.beam_m)
 	spec.height_m = _num(hull, "height_m", spec.height_m)
+	var draft := _num(hull, "draft_m", 0.0)
+	spec.draft_m = draft if draft > 0.0 else spec.height_m * 0.78
 	spec.volume_m3 = _num(hull, "volume_m3", spec.volume_m3)
 	spec.dry_mass_kg = _num(hull, "dry_mass_kg", spec.dry_mass_kg)
 	spec.crush_depth_m = _num(hull, "crush_depth_m", spec.crush_depth_m)

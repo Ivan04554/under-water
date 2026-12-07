@@ -9,11 +9,18 @@ extends Node3D
 ##
 ## Запуск:  godot --path . res://src/editor/boat_editor.tscn
 ## Снимок:  godot --path . res://src/editor/boat_editor.tscn -- --screenshot=/tmp/e.png --shot-frame=40
+## На воде:  ... --sea (по умолчанию включено); без воды: ... --no-sea
 ##
 ## Всё переключается в окне, аргументы нужны только для снимков: список лодок
 ## слева, «Открыть»/«Сохранить», «Снимок», «Вид: корпус | разрез», галочки
 ## слоёв и панель «Отсеки» справа. Горячие клавиши: X — разрез, I — интерьер,
 ## F — вписать в кадр.
+##
+## Окружение — как в игре: небо, солнце с тенями, заполняющий свет и тёмное
+## море по ватерлинию. «Море» можно снять — тогда виден весь корпус, включая
+## антифоулинг ниже воды; «стапель» добавляет сетку 10 м на уровне киля.
+## Точки правки размеров по умолчанию скрыты, чтобы не торчать жёлтыми шарами
+## на снимках.
 ##
 ## Чертеж и ТТХ живут в одном JSON (data/subs/*.json): правишь параметры —
 ## сразу видишь силуэт, интерьер и сходимость проекта с физикой (масса/балласт).
@@ -44,11 +51,13 @@ var _capturing := false
 var _want_interior := false
 var _want_cutaway := false
 var _want_scroll_bottom := false
+var _want_sea := false
+var _want_no_sea := false
 var _cutaway := false
 
 # Орбитальная камера
 var _yaw := -38.0
-var _pitch := -17.0
+var _pitch := 9.0
 var _dist := 70.0
 var _focus := Vector3.ZERO
 
@@ -70,7 +79,10 @@ var _handle_drag := ""
 var _handle_axis := Vector3.ZERO
 var _handle_origin := Vector2.ZERO
 var _handle_value := 0.0
-var _show_handles := true
+var _show_handles := false
+var _grid: MeshInstance3D
+var _sea: MeshInstance3D
+var _sea_check: CheckBox
 
 
 func _ready() -> void:
@@ -100,6 +112,10 @@ func _parse_args() -> void:
 			_want_interior = true
 		elif arg == "--cutaway":
 			_want_cutaway = true
+		elif arg == "--sea":
+			_want_sea = true
+		elif arg == "--no-sea":
+			_want_no_sea = true
 		elif arg == "--scroll=bottom":
 			_want_scroll_bottom = true
 
@@ -115,35 +131,96 @@ func _build_scene() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	var sky_material := ProceduralSkyMaterial.new()
+	sky_material.sky_top_color = Color(0.16, 0.29, 0.44)
+	sky_material.sky_horizon_color = Color(0.48, 0.57, 0.65)
+	sky_material.ground_bottom_color = Color(0.07, 0.11, 0.14)
+	sky_material.ground_horizon_color = Color(0.36, 0.43, 0.50)
+	sky_material.sun_angle_max = 24.0
+	sky_material.sun_curve = 0.12
 	var sky := Sky.new()
 	sky.sky_material = sky_material
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 1.1
+	env.ambient_light_energy = 0.50
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.0
+	# Глубинный туман, а не экспоненциальный: лодка в 80 метрах остаётся
+	# контрастной, а горизонт уходит в дымку. Экспоненциальный с density
+	# 0.0012 вымывал краску в бледно-розовый уже на дистанции выстрела.
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_depth_begin = 140.0
+	env.fog_depth_end = 3400.0
+	env.fog_depth_curve = 1.5
+	env.fog_light_color = Color(0.55, 0.66, 0.74)
+	env.fog_light_energy = 0.9
+	env.fog_sky_affect = 0.4
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
 
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-42.0, -125.0, 0.0)
-	sun.light_energy = 1.25
+	# Азимут +125°: свет с носа-левого борта, то есть на ту сторону, которую
+	# видит камера по умолчанию. При -125° видимый борт всегда в тени и лодка
+	# читается чёрным силуэтом, сколько ни поднимай Exposure.
+	sun.rotation_degrees = Vector3(-42.0, 125.0, 0.0)
+	sun.light_energy = 1.35
+	sun.light_color = Color(1.0, 0.96, 0.90)
 	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 220.0
+	sun.shadow_blur = 1.4
 	add_child(sun)
 
+	# Заполняющий свет с противоположного борта: без него тёмная краска
+	# в тени выгорает в чёрный силуэт и объём корпуса не читается.
+	var fill := DirectionalLight3D.new()
+	fill.name = "Fill"
+	fill.rotation_degrees = Vector3(-18.0, -60.0, 0.0)
+	fill.light_energy = 0.45
+	fill.light_color = Color(0.55, 0.68, 0.88)
+	add_child(fill)
+
 	_camera = Camera3D.new()
-	_camera.fov = 48.0
+	_camera.fov = 32.0
 	_camera.near = 0.1
-	_camera.far = 4000.0
+	_camera.far = 6000.0
 	add_child(_camera)
 	_camera.current = true
 	_update_camera()
 
-	add_child(_make_grid())
+	_sea = _make_sea()
+	_sea.visible = true
+	add_child(_sea)
+	_grid = _make_grid()
+	add_child(_grid)
+	_grid.visible = false
 
 	_boat_root = Node3D.new()
 	_boat_root.name = "Boat"
 	add_child(_boat_root)
+
+
+## Море вместо коричневой сетки: редактор показывает лодку так, как её
+## увидит игрок, — по ватерлинию, с бликом и отражением неба.
+func _make_sea() -> MeshInstance3D:
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(6000.0, 6000.0)
+	var sea := MeshInstance3D.new()
+	sea.name = "Sea"
+	sea.mesh = plane
+	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var material := StandardMaterial3D.new()
+	# Матовое тёмное море: зеркальный блеск на большой плоскости превращал
+	# воду в белое молоко и пересвечивал корпус. Убираем френель (metallic_specular
+	# = 0) — остаётся тёмная диффузная вода, которая принимает тень от лодки.
+	material.albedo_color = Color(0.065, 0.135, 0.175, 0.98)
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.roughness = 0.85
+	material.metallic = 0.0
+	material.metallic_specular = 0.0
+	sea.material_override = material
+	return sea
 
 
 ## Сетка «стапеля»: 10 м клетка, оси красная/синяя.
@@ -253,6 +330,28 @@ func _build_ui() -> void:
 	_toggles["handles"] = handles
 	left_box.add_child(layers)
 
+	# Окружение: море и стапель — отдельно от слоёв самой лодки.
+	var scene_row := HBoxContainer.new()
+	var sea_check := CheckBox.new()
+	sea_check.text = "море"
+	sea_check.button_pressed = true
+	sea_check.tooltip_text = "показывать лодку по ватерлинию, как в игре"
+	sea_check.toggled.connect(func(pressed: bool) -> void:
+		if _sea != null:
+			_sea.visible = pressed
+		_update_focus())
+	scene_row.add_child(sea_check)
+	_sea_check = sea_check
+	var grid_check := CheckBox.new()
+	grid_check.text = "стапель"
+	grid_check.button_pressed = false
+	grid_check.tooltip_text = "сетка 10 м на уровне киля — для проверки размерений"
+	grid_check.toggled.connect(func(pressed: bool) -> void:
+		if _grid != null:
+			_grid.visible = pressed)
+	scene_row.add_child(grid_check)
+	left_box.add_child(scene_row)
+
 	left_box.add_child(_title("Проект"))
 	_metrics = _label("", 12)
 	left_box.add_child(_metrics)
@@ -312,6 +411,15 @@ func _build_ui() -> void:
 		# Разрез читается с борта, а не с ракурса: ставим камеру по траверзу.
 		if absf(_yaw) < 20.0:
 			_yaw = -90.0
+	if _want_sea and _sea_check != null:
+		_sea_check.button_pressed = true
+		if _sea != null:
+			_sea.visible = true
+	if _want_no_sea and _sea_check != null:
+		_sea_check.button_pressed = false
+		if _sea != null:
+			_sea.visible = false
+		_update_focus()
 
 
 func _title(text: String) -> Label:
@@ -931,9 +1039,12 @@ func _rebuild_model() -> void:
 		lamp.light_energy = 1.4
 		lamp.light_color = Color(1.0, 0.93, 0.80)
 		_boat_root.add_child(lamp)
-	# Киль ставим на сетку стапеля, камеру наводим в центр лодки.
-	_boat_root.position.y = _spec.height_m * 0.5
-	_focus = Vector3(0.0, _spec.height_m * 0.5, 0.0)
+	# Лодка сидит по ватерлинии: осадка уходит под воду, палуба — над водой.
+	var waterline_y := _spec.height_m * 0.5 - _spec.draft_m
+	_boat_root.position.y = waterline_y
+	_update_focus()
+	if _grid != null:
+		_grid.position.y = -_spec.draft_m
 	_apply_visibility()
 	_apply_edges()
 	_build_handles()
@@ -1022,11 +1133,21 @@ func _toggle_layer(key: String) -> void:
 
 
 ## Вписать лодку в кадр после вращения/разреза.
+## Точка взгляда: на воде — по надводной части, без воды — по центру корпуса.
+func _update_focus() -> void:
+	if _spec == null:
+		return
+	var waterline_y := _spec.height_m * 0.5 - _spec.draft_m
+	var show_sea := _sea != null and _sea.visible
+	_focus = Vector3(0.0, waterline_y + (1.6 if show_sea else 0.0), 0.0)
+	_update_camera()
+
+
 func _fit_camera() -> void:
 	if _spec == null:
 		return
-	_focus = Vector3(0.0, _spec.height_m * 0.5, 0.0)
-	_dist = clampf(_spec.length_m * 1.55, 12.0, 1200.0)
+	_update_focus()
+	_dist = clampf(_spec.length_m * 1.35, 12.0, 1600.0)
 	_update_camera()
 	_status.text = "Камера вписана: %.0f м" % _dist
 
@@ -1102,6 +1223,9 @@ func _update_camera() -> void:
 	var offset := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * _dist
 	_camera.global_position = _focus + offset
 	_camera.look_at(_focus, Vector3.UP)
+	# Панели слева и справа съедают кадр: сдвигаем оптическую ось, чтобы лодка
+	# стояла в середине свободного окна, а не под инспектором.
+	_camera.h_offset = clampf(_dist * 0.06, 0.5, 16.0)
 
 
 func _unhandled_input(event: InputEvent) -> void:

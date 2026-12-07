@@ -7,13 +7,14 @@
     "length_m": 66.5,
     "beam_m": 6.2,
     "height_m": 6.1,
+    "draft_m": 4.9,
     "volume_m3": 836.0,
     "dry_mass_kg": 753000.0,
     "crush_depth_m": 230.0,
     "slices": 32
   },
   "geometry": {
-    "ring_power": 4.0,
+    "ring_power": 6.0,
     "stations": [
       { "t": 0.000, "w": 0.08, "h": 0.10, "y": 0.10 },
       { "t": 0.030, "w": 0.32, "h": 0.36, "y": 0.05 },
@@ -28,11 +29,11 @@
       { "t": 0.970, "w": 0.28, "h": 0.34, "y": 0.11 },
       { "t": 1.000, "w": 0.12, "h": 0.16, "y": 0.15 }
     ],
-    "deck": { "t0": 0.12, "t1": 0.92, "width": 0.64, "height": 0.56, "lift": 0.04 },
-    "tower": { "t": 0.40, "length_m": 8.6, "width_m": 2.9, "height_m": 3.4, "style": "streamlined" },
+    "deck": { "t0": 0.12, "t1": 0.92, "width": 0.97, "height": 0.64, "lift": 0.04, "skirt": 1.38 },
+    "tower": { "t": 0.40, "length_m": 8.2, "width_m": 3.1, "height_m": 3.6, "style": "box" },
     "fittings": {
       "saddle_tanks": false,
-      "deck_gun_t": 0.27,
+      "deck_gun_t": 0.30,
       "aa_gun_t": 0.52,
       "periscopes": 2,
       "net_cutter": true,

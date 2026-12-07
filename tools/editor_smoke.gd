@@ -54,10 +54,14 @@ func _run() -> void:
 	editor._toggle_layer("interior")
 
 	editor._fit_camera()
-	_check(absf(editor._dist - clampf(editor._spec.length_m * 1.55, 12.0, 1200.0)) < 0.01,
+	_check(absf(editor._dist - clampf(editor._spec.length_m * 1.35, 12.0, 1600.0)) < 0.01,
 		"F вписывает кадр: %.0f м" % editor._dist)
 
 	# Точки правки: маркеры на модели и захват кликом по экранной проекции.
+	# По умолчанию они скрыты (чтобы не торчали жёлтыми шарами на снимках),
+	# поэтому тест включает их так же, как это делает галочка в окне.
+	editor._show_handles = true
+	editor._build_handles()
 	_check(editor._handles.size() >= 5, "на модели 5 точек правки размеров")
 	editor._apply()
 	editor._apply()

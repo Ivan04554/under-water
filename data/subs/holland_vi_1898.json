@@ -7,6 +7,7 @@
     "length_m": 16.4,
     "beam_m": 3.1,
     "height_m": 3.2,
+    "draft_m": 2.4,
     "volume_m3": 64.0,
     "dry_mass_kg": 45000.0,
     "crush_depth_m": 60.0,
@@ -28,7 +29,7 @@
       { "t": 0.985, "w": 0.34, "h": 0.38, "y": 0.12 },
       { "t": 1.000, "w": 0.18, "h": 0.22, "y": 0.16 }
     ],
-    "deck": { "t0": 0.10, "t1": 0.90, "width": 0.60, "height": 0.30, "lift": 0.01 },
+    "deck": { "t0": 0.10, "t1": 0.90, "width": 0.72, "height": 0.30, "lift": 0.01, "skirt": 0.45 },
     "tower": { "t": 0.50, "length_m": 2.2, "width_m": 1.5, "height_m": 0.9, "style": "dome" },
     "fittings": {
       "saddle_tanks": false,
