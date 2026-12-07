@@ -1,0 +1,221 @@
+//! Окно осмотра обводов: второй экран, куда смотрит своя камера.
+//!
+//! Зачем отдельное окно, а не ещё один ракурс в главном: главное окно — это
+//! 640×360, растянутое целым множителем ради «пиксельной» картинки и чётких
+//! приборов. Для приёмки обводов нужен ровно обратный режим — большое
+//! сглаженное изображение, которое можно крутить мышью и разглядывать вблизи.
+//! Одна камера на оба требования не тянет: включишь сглаживание — разъедется
+//! пиксельный стиль, выключишь — на большом экране будут лесенки.
+//!
+//! Окно необязательное: включается флагом `--inspect`. Без него приложение
+//! ведёт себя ровно как раньше — одно окно, один вид.
+//!
+//! Замысел тот же, что у ракурсов следящей камеры: это инструмент приёмки, а не
+//! украшение. Поэтому здесь нет ни свободного полёта, ни WASD: орбита вокруг
+//! лодки и четыре фиксированных ракурса — то, что нужно, чтобы сверить силуэт
+//! с чертежом, и то, из чего нельзя случайно «улететь».
+
+use std::f32::consts::{FRAC_PI_2, PI};
+
+use bevy::camera::RenderTarget;
+use bevy::prelude::*;
+use bevy::window::WindowRef;
+
+use crate::dev::Args;
+use crate::orbit::{self, MAX_PITCH, OrbitInput};
+use crate::vessel::Vessel;
+
+/// Ракурс по умолчанию: три четверти с борта — на нём видно и палубу, и скулу.
+/// Азимут 0,90 рад — это 52° от кормы: уже не борт (π/2), но ещё и не «с кормы»,
+/// поэтому в кадре и ширина палубы, и обводы борта.
+pub const DEFAULT_YAW: f32 = 0.90;
+/// Возвышение по умолчанию, рад: чуть сверху, чтобы палуба не была линией.
+pub const DEFAULT_PITCH: f32 = 0.22;
+/// Дистанция по умолчанию в длинах корпуса — как у следящей камеры.
+pub const DEFAULT_DISTANCE: f32 = 1.05;
+
+/// Ближе 0,30 длины лодка перестаёт помещаться в кадр целиком.
+const MIN_DISTANCE: f32 = 0.30;
+/// Дальше трёх длин корпус уже не разглядеть.
+const MAX_DISTANCE: f32 = 3.00;
+/// Точка взгляда по высоте, в долях длины: середина корпуса по высоте.
+const AIM_HEIGHT: f32 = 0.05;
+
+/// Окно осмотра и параметры орбиты вокруг лодки.
+#[derive(Resource, Debug)]
+pub struct Inspect {
+    /// Окно, в которое смотрит камера осмотра.
+    pub window: Entity,
+    /// Азимут, рад: 0 — с кормы, π/2 — с правого борта, π — с носа.
+    pub yaw: f32,
+    /// Возвышение, рад: 0 — на уровне воды, положительное — сверху.
+    pub pitch: f32,
+    /// Дистанция до лодки в длинах корпуса.
+    pub distance: f32,
+}
+
+/// Отметка камеры осмотра.
+///
+/// Нужна, чтобы следящая камера из главного окна не перехватывала её: обе
+/// камеры — `Camera3d`, и без отметки `follow_boat` двигал бы обе.
+#[derive(Component)]
+pub struct InspectCamera;
+
+/// Открывать ли второе окно: `--inspect`.
+pub fn requested(args: Option<Res<Args>>) -> bool {
+    args.is_some_and(|args| args.inspect)
+}
+
+/// Окно осмотра открыто и его ресурс уже есть.
+pub fn ready(inspect: Option<Res<Inspect>>) -> bool {
+    inspect.is_some()
+}
+
+/// Открыть второе окно и поставить в него камеру.
+///
+/// Поза камеры здесь не считается: её каждый кадр выставляет [`orbit_inspect`],
+/// и второй экземпляр той же математики только разошёлся бы с первым.
+pub fn setup_inspect(mut commands: Commands) {
+    let window = commands
+        .spawn(Window {
+            title: "Under Water — обводы · ЛКМ — вращать · колесо — масштаб · \
+                    1 борт · 2 нос · 3 корма · 4 сверху"
+                .into(),
+            resolution: (1280u32, 720u32).into(),
+            resizable: true,
+            ..default()
+        })
+        .id();
+
+    commands.spawn((
+        Camera3d::default(),
+        Camera {
+            order: 0,
+            clear_color: ClearColorConfig::Custom(Color::srgb(0.38, 0.48, 0.52)),
+            ..default()
+        },
+        // Цель рендера в Bevy 0.20 — отдельный компонент, как у камеры
+        // главного окна, которая смотрит в текстуру 640×360.
+        RenderTarget::Window(WindowRef::Entity(window)),
+        // Главное окно пиксельное, поэтому там MSAA выключено. Здесь задача
+        // обратная: 1280×720 без сглаживания — это лес ступенек на скуле.
+        Msaa::Sample4,
+        AmbientLight {
+            color: Color::srgb(0.75, 0.82, 0.9),
+            brightness: 900.0,
+            ..default()
+        },
+        Transform::from_xyz(0.0, 0.0, 0.0),
+        InspectCamera,
+    ));
+
+    commands.insert_resource(Inspect {
+        window,
+        yaw: DEFAULT_YAW,
+        pitch: DEFAULT_PITCH,
+        distance: DEFAULT_DISTANCE,
+    });
+}
+
+/// Мышь и клавиши → параметры орбиты → поза камеры осмотра.
+pub fn orbit_inspect(
+    mut inspect: ResMut<Inspect>,
+    vessel: Res<Vessel>,
+    input: OrbitInput,
+    windows: Query<&Window>,
+    mut cameras: Query<&mut Transform, With<InspectCamera>>,
+) {
+    let OrbitInput {
+        keys,
+        buttons,
+        motion,
+        scroll,
+    } = input;
+    let length = vessel.boat.params.hull.length().max(1.0);
+
+    // Готовые ракурсы: те же, что у следящей камеры (борт, нос, корма), плюс
+    // вид сверху — на нём проверяется палуба в плане. `0` — вернуть исходный.
+    if keys.just_pressed(KeyCode::Digit1) {
+        inspect.yaw = FRAC_PI_2;
+        inspect.pitch = DEFAULT_PITCH;
+    }
+    if keys.just_pressed(KeyCode::Digit2) {
+        inspect.yaw = PI;
+        inspect.pitch = DEFAULT_PITCH;
+    }
+    if keys.just_pressed(KeyCode::Digit3) {
+        inspect.yaw = 0.0;
+        inspect.pitch = DEFAULT_PITCH;
+    }
+    if keys.just_pressed(KeyCode::Digit4) {
+        inspect.pitch = MAX_PITCH;
+    }
+    if keys.just_pressed(KeyCode::Digit0) {
+        inspect.yaw = DEFAULT_YAW;
+        inspect.pitch = DEFAULT_PITCH;
+        inspect.distance = DEFAULT_DISTANCE;
+    }
+
+    // Мышь слушаем, только когда курсор над окном осмотра: иначе лодка
+    // крутилась бы от кликов в главном окне, где мышью никто не целится.
+    let hovered = windows
+        .get(inspect.window)
+        .ok()
+        .and_then(Window::cursor_position)
+        .is_some();
+
+    if hovered {
+        if buttons.pressed(MouseButton::Left) {
+            inspect.yaw -= motion.delta.x * orbit::SENSITIVITY;
+            inspect.pitch =
+                (inspect.pitch - motion.delta.y * orbit::SENSITIVITY).clamp(-MAX_PITCH, MAX_PITCH);
+        }
+        if scroll.delta.y != 0.0 {
+            let scale = (1.0 - scroll.delta.y * orbit::scroll_step(scroll.unit)).clamp(0.5, 2.0);
+            inspect.distance = (inspect.distance * scale).clamp(MIN_DISTANCE, MAX_DISTANCE);
+        }
+    }
+
+    let target = vessel.boat.position + Vec3::Y * (AIM_HEIGHT * length);
+    let offset = orbit::orbit_offset(inspect.yaw, inspect.pitch, inspect.distance, length);
+    for mut transform in &mut cameras {
+        *transform = Transform::from_translation(target + offset).looking_at(target, Vec3::Y);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::orbit::orbit_offset;
+
+    const LENGTH: f32 = 66.5;
+
+    #[test]
+    fn defaults_fit_the_frame() {
+        // Ракурс по умолчанию — три четверти с борта: камера выше воды и
+        // сбоку, а не в носу и не в корме.
+        let offset = orbit_offset(DEFAULT_YAW, DEFAULT_PITCH, DEFAULT_DISTANCE, LENGTH);
+        assert!(offset.y > 0.1 * LENGTH, "камера на воде: {offset:?}");
+        assert!(offset.x > 0.5 * LENGTH, "камера не с борта: {offset:?}");
+        assert!(offset.z > 0.1 * LENGTH, "камера не за корму: {offset:?}");
+        // Дистанция в разумных пределах: лодка влезает целиком.
+        assert!((0.9 * LENGTH..1.2 * LENGTH).contains(&offset.length()));
+    }
+
+    #[test]
+    fn digit_presets_stay_inside_the_limits() {
+        // Ракурсы `1`…`4` — те же углы, что в `orbit_inspect`; проверяем, что
+        // они не выводят камеру за пределы, которые система потом зажимает.
+        for (yaw, pitch) in [
+            (FRAC_PI_2, DEFAULT_PITCH),
+            (PI, DEFAULT_PITCH),
+            (0.0, DEFAULT_PITCH),
+            (DEFAULT_YAW, MAX_PITCH),
+        ] {
+            assert!(pitch.abs() <= MAX_PITCH, "возвышение вне предела: {pitch}");
+            let offset = orbit_offset(yaw, pitch, DEFAULT_DISTANCE, LENGTH);
+            assert!(offset.length() > MIN_DISTANCE * LENGTH, "{offset:?}");
+            assert!(offset.length() < MAX_DISTANCE * LENGTH, "{offset:?}");
+        }
+    }
+}

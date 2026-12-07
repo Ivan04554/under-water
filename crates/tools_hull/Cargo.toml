@@ -12,5 +12,6 @@ path = "src/main.rs"
 
 [dependencies]
 game_data.workspace = true
+sim.workspace = true
 serde.workspace = true
 ron.workspace = true

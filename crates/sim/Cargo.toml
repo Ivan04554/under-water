@@ -8,3 +8,6 @@ description = "Физика подводной лодки: вода, плаву�
 
 [dependencies]
 glam.workspace = true
+
+[dev-dependencies]
+game_data.workspace = true

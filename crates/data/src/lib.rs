@@ -7,6 +7,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod sections;
+
 /// Полное описание лодки.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BoatSpec {

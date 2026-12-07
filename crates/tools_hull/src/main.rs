@@ -9,13 +9,19 @@ use std::process::ExitCode;
 
 use game_data::BoatSpec;
 
+mod hull_cmd;
+mod silhouette;
+
 const USAGE: &str = "\
 tools_hull — инструменты пайплайна Under Water
 
-  check <лодка.ron>                 проверить данные лодки
-  sections <корпус.glb> <out.ron>   снять таблицу сечений с меша (M2)
-  silhouette <корпус.glb> <png>     наложить силуэт на чертёж (M2)
-  help                              эта справка";
+  check <лодка.ron>                  проверить данные лодки
+  sections <обводы.ron> [таблица.ron]
+                                     построить сечения, показать объём
+  silhouette <обводы.ron> <вид.svg> [--save-etalon <эталон.ron>] [--compare <эталон.ron>]
+                                     силуэт сбоку и сверху; --compare — IoU и RMS
+                                     кромок против эталона, приёмка M3
+  help                               эта справка";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -31,10 +37,20 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Some(command @ ("sections" | "silhouette")) => {
-            eprintln!("{command}: появится в M2 вместе с первым корпусом из Blender");
-            ExitCode::FAILURE
-        }
+        Some("sections") => match args.get(1) {
+            Some(path) => hull_cmd::sections(path, args.get(2).map(String::as_str)),
+            None => {
+                eprintln!("sections: нужен путь к RON-файлу обводов");
+                ExitCode::FAILURE
+            }
+        },
+        Some("silhouette") => match (args.get(1), args.get(2)) {
+            (Some(shape), Some(out)) => hull_cmd::silhouette(shape, out, &args[3..]),
+            _ => {
+                eprintln!("silhouette: нужны путь к обводам и путь к SVG");
+                ExitCode::FAILURE
+            }
+        },
         Some(other) => {
             eprintln!("Неизвестная команда: {other}\n\n{USAGE}");
             ExitCode::FAILURE

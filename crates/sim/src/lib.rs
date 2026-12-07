@@ -12,6 +12,9 @@
 //!
 //! Все величины — СИ: метры, килограммы, ньютоны, кубометры, секунды, радианы.
 
+pub mod autopilot;
+pub mod ballast;
+pub mod boat;
 pub mod hull;
 pub mod water;
 

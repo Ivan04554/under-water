@@ -1,0 +1,45 @@
+// Type VIIB (1937–1941) — лодка, на которой проверяется физика M1.
+//
+// Откуда числа: длина 66,5 м, ширина 6,2 м, 753 т над водой и 857 т под водой,
+// рабочая глубина 220 м, ход 17,9/8 узлов — из справочных данных по семейству
+// VII (Грёнер, «Die deutschen Kriegsschiffe»). Построчной сверки с
+// первоисточником ещё нет, поэтому provisional: true.
+//
+// Два числа выведены, а не взяты из таблицы, и это указано честно:
+// * main_tanks_m3 = (857 − 753) / 1,025 − половина дифферентных ≈ 99,5 м³;
+// * draft_surface_m = 4,2 м — осадка нашей геометрии-заготовки (корпус на 88 %
+//   под водой). Документированные 4,74 м относятся к лодке целиком, вместе с
+//   надстройкой и кильсоном, которых в M1 ещё нет.
+// Высота 4,8 м — прочный корпус с кильсоном; объём заготовки при этом даёт
+// 840 м³, то есть 861 т водоизмещения против документированных 857 т (0,5 %).
+BoatSpec(
+    id: "type_viib",
+    name: "Type VIIB",
+    name_ru: "Тип VIIB",
+    class: "VIIB",
+    laid_down: 1937,
+    provisional: true,
+    hull: (
+        length_m: 66.5,
+        beam_m: 6.2,
+        hull_height_m: 4.8,
+        draft_surface_m: 4.2,
+        displacement_surface_t: 753.0,
+        displacement_submerged_t: 857.0,
+        test_depth_m: 220.0,
+        crush_depth_m: 250.0,
+    ),
+    ballast: (
+        main_tanks_m3: 99.5,
+        trim_tanks_m3: 4.0,
+        flood_time_s: 25.0,
+        blow_time_s: 30.0,
+    ),
+    propulsion: (
+        speed_surface_kn: 17.9,
+        speed_submerged_kn: 8.0,
+        range_surface_nm: 8700.0,
+        range_submerged_nm: 90.0,
+    ),
+    sources: [],
+)
