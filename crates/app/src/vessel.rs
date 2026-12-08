@@ -163,6 +163,8 @@ pub fn setup_vessel(
     // Настил — свой материал: палуба это лист поверх обшивки, и на снимке должно
     // быть видно, где кончается борт. Светлее и шершавее стали борта: настил
     // деревянный — доски поверх обшивки, как и делали на лодках тех лет.
+    // Доски, швы и стальной ватервейс вдоль кромки — не отдельные детали, а
+    // цвет вершин: материал один, меш один, а рисунок настила остаётся.
     let planking = materials.add(StandardMaterial {
         base_color: Color::srgb(0.33, 0.30, 0.24),
         perceptual_roughness: 0.92,
@@ -218,8 +220,8 @@ pub fn setup_vessel(
 struct Loft {
     /// Борта и днище, с заглушками на концах.
     shell: Mesh,
-    /// Настил: плоский верх сечения. `None`, если верх сходится в диаметраль
-    /// (прочный корпус) — крыть нечего.
+    /// Настил: плоский верх сечения, разбитый на доски (цвет — вершинный).
+    /// `None`, если верх сходится в диаметраль (прочный корпус) — крыть нечего.
     deck: Option<Mesh>,
 }
 
@@ -238,10 +240,98 @@ fn loft(rings: &[SectionRing]) -> Loft {
     // полос у всех сечений набора одна и та же — она задана построением.
     let bands = bands(&rings[rings.len() / 2].outline);
     let shell = band_mesh(rings, &bands.shell, true);
-    let deck = bands
-        .deck
-        .map(|band| band_mesh(rings, std::slice::from_ref(&band), false));
+    let deck = bands.deck.map(|band| planking_mesh(rings, band));
     Loft { shell, deck }
+}
+
+/// Настил досками: полоса верха, разбитая на доски, швы и ватервейс.
+///
+/// Палуба VIIB — деревянные доски по стальному ватервейсу вдоль кромки. На
+/// однотонном листе этого не видно: палуба читается куском краски, и весь
+/// настил пропадает. Разбиение идёт **долями полуширины**, а не метрами: к
+/// штевням палуба сходится, и доски постоянной ширины там либо вылезли бы за
+/// кромку, либо выродились в ноль. Доля даёт ту же разводку, что на чертеже:
+/// доски сбегаются к форштевню вместе с палубой.
+///
+/// Цвет — **вершинный**: `StandardMaterial` умножает свой цвет на цвет вершины,
+/// поэтому доски, швы и ватервейс — один меш с одним материалом, а не сотня
+/// полосок-деталей. Швы при этом остаются в геометрии: без разбиения на
+/// колонки цвет вершины размазался бы по всей полуширине и дал градиент вместо
+/// доски.
+fn planking_mesh(rings: &[SectionRing], band: (usize, usize)) -> Mesh {
+    /// Досок на половину палубы. Восемь — ровно столько, сколько читается в
+    /// окне осмотра; больше превращается в муар на снимке 640×360.
+    const PLANKS: usize = 8;
+    /// Шов: 0,018 полуширины — на миделе лёгкого корпуса это 5 см.
+    const SEAM: f32 = 0.018;
+    /// Ватервейс — стальная полоса вдоль кромки палубы.
+    const WATERWAY: f32 = 0.10;
+    /// Доска светлее или темнее соседней: ровный лист краски читается
+    /// пластиком, а разводка досок — деревом.
+    const SHADES: [f32; 3] = [1.0, 0.94, 1.06];
+    /// Шов и ватервейс — множители к тому же цвету материала. У ватервейса он
+    /// сдвинут в холодный тон: сталь, а не доска.
+    const SEAM_COLOR: [f32; 4] = [0.40, 0.38, 0.34, 1.0];
+    const WATERWAY_COLOR: [f32; 4] = [0.46, 0.48, 0.52, 1.0];
+
+    // Колонки половины палубы от диаметрали к кромке: (от, до, множитель).
+    // В центре — половина шва: с другой половиной он складывается в один шов
+    // по диаметрали, как у настоящего настила.
+    let seams = PLANKS as f32 - 0.5;
+    let plank = (1.0 - WATERWAY - SEAM * seams) / PLANKS as f32;
+    let mut columns: Vec<(f32, f32, [f32; 4])> = Vec::with_capacity(2 * PLANKS + 1);
+    columns.push((0.0, SEAM * 0.5, SEAM_COLOR));
+    let mut u = SEAM * 0.5;
+    for index in 0..PLANKS {
+        let shade = SHADES[index % SHADES.len()];
+        columns.push((u, u + plank, [shade, shade * 0.97, shade * 0.90, 1.0]));
+        u += plank;
+        if index + 1 < PLANKS {
+            columns.push((u, u + SEAM, SEAM_COLOR));
+            u += SEAM;
+        }
+    }
+    columns.push((u, 1.0, WATERWAY_COLOR));
+
+    let mut positions: Vec<[f32; 3]> = Vec::new();
+    let mut colors: Vec<[f32; 4]> = Vec::new();
+    let mut indices: Vec<u32> = Vec::new();
+    for side in [1.0_f32, -1.0] {
+        for &(from, to, color) in &columns {
+            for row in 0..rings.len() - 1 {
+                // Кромка палубы в этом сечении: её полуширина и высота. Верх
+                // ровный по построению контура, поэтому доска — плоскость.
+                let near = &rings[row];
+                let far = &rings[row + 1];
+                let (near_edge, far_edge) = (near.outline[band.0], far.outline[band.0]);
+                let base = positions.len() as u32;
+                for (ring, edge) in [(near, near_edge), (far, far_edge)] {
+                    for step in [from, to] {
+                        positions.push([side * step * edge[0], edge[1], ring.z]);
+                        colors.push(color);
+                    }
+                }
+                // Обход — как у обшивки: полоса идёт от диаметрали к кромке,
+                // поэтому у правого борта винты развёрнуты.
+                let (a, b, d, c) = (base, base + 1, base + 2, base + 3);
+                if side > 0.0 {
+                    indices.extend_from_slice(&[a, c, b, a, d, c]);
+                } else {
+                    indices.extend_from_slice(&[a, b, c, a, c, d]);
+                }
+            }
+        }
+    }
+
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    );
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
+    mesh.insert_indices(Indices::U32(indices));
+    mesh.compute_normals();
+    mesh
 }
 
 /// Полосы ленты: обшивка (более одной — когда есть скула и настил) и настил.
@@ -796,8 +886,9 @@ mod tests {
             angle.to_degrees()
         );
 
-        // Настил: три точки на сечение (кромка, диаметраль, кромка) и нормали
-        // вверх — это лист палубы, а не кривой борт.
+        // Настил: плоский (нормали вверх) и разбит на доски — по одному
+        // четырёхвершинному квадру на колонку и пролёт, а не по три точки на
+        // сечение, как было у однотонного листа.
         let Some(VertexAttributeValues::Float32x3(deck_positions)) =
             deck.attribute(Mesh::ATTRIBUTE_POSITION)
         else {
@@ -808,16 +899,110 @@ mod tests {
         else {
             panic!("у настила нет нормалей");
         };
-        assert_eq!(
-            deck_positions.len(),
-            rings.len() * 3,
-            "настил не по три точки на сечение"
+        assert!(
+            deck_positions.len() > rings.len() * 3,
+            "настил не разбит на доски: {} вершин",
+            deck_positions.len()
         );
         for normal in deck_normals {
             assert!(
                 normal[1] > 0.95,
                 "настил не горизонтален: нормаль {normal:?}"
             );
+        }
+    }
+
+    /// Настил — доски до самой кромки палубы, а не полоса краски.
+    ///
+    /// Проверяются три вещи, и каждая ломается от одной неверной доли в
+    /// [`planking_mesh`]: настил лежит на палубе (высота сечения), доходит до
+    /// кромки (полуширина сечения) и несёт цвет вершин — без него материал
+    /// однотонный, и разбиения не видно, хотя геометрия есть.
+    #[test]
+    fn the_deck_is_planked_to_the_edge() {
+        use bevy::mesh::VertexAttributeValues;
+        use game_data::sections::HullShape;
+
+        const SHAPE: &str = include_str!("../../../assets/boats/type_viib_shape.ron");
+        let sections = HullShape::from_ron(SHAPE)
+            .expect("обводы VIIB разбираются")
+            .generate()
+            .expect("обводы VIIB достраиваются");
+        let rings = &sections.deck;
+        let (first, _) =
+            planking_edges(&rings[rings.len() / 2].outline).expect("у лёгкого корпуса есть настил");
+        // Полуширина настила по длине: на неё сверяется край доски.
+        let widest = rings
+            .iter()
+            .map(|ring| ring.outline[first][0])
+            .fold(0.0_f32, f32::max);
+
+        let Loft { deck, .. } = loft(rings);
+        let deck = deck.expect("плоский верх лёгкого корпуса не отделён в настил");
+        let Some(VertexAttributeValues::Float32x3(positions)) =
+            deck.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("у настила нет позиций");
+        };
+        let Some(VertexAttributeValues::Float32x4(colors)) = deck.attribute(Mesh::ATTRIBUTE_COLOR)
+        else {
+            panic!("у настила нет цвета вершин — доски не будут видны");
+        };
+
+        // Каждая вершина лежит на палубе своего сечения и не выходит за кромку.
+        for position in positions {
+            let z = position[2];
+            let ring = rings
+                .iter()
+                .find(|ring| (ring.z - z).abs() < 1e-4)
+                .unwrap_or_else(|| panic!("вершина настила на z = {z} вне сечений"));
+            let edge = ring.outline[first];
+            assert!(
+                (position[1] - edge[1]).abs() < 1e-3,
+                "доска не на палубе: {:.3} при палубе {:.3}",
+                position[1],
+                edge[1]
+            );
+            assert!(
+                position[0].abs() <= edge[0] + 1e-3,
+                "доска вылезла за кромку: {:.3} при полуширине {:.3}",
+                position[0].abs(),
+                edge[0]
+            );
+        }
+        // Доходит ли настил до кромки: иначе вдоль борта осталась бы полоса
+        // обшивки без цвета настила.
+        let outermost = positions
+            .iter()
+            .map(|position| position[0].abs())
+            .fold(0.0_f32, f32::max);
+        assert!(
+            (outermost - widest).abs() < 1e-3,
+            "настил кончается на {outermost:.3}, а палуба — на {widest:.3}"
+        );
+
+        // Цвет: доски в нескольких тонах, шов темнее доски, ватервейс у кромки
+        // холоднее (сталь, а не дерево).
+        let mut lightest = 0.0_f32;
+        let mut darkest = f32::MAX;
+        for color in colors {
+            let luminance = color[0] + color[1] + color[2];
+            lightest = lightest.max(luminance);
+            darkest = darkest.min(luminance);
+        }
+        assert!(
+            lightest / darkest > 2.0,
+            "настил однотонный: {darkest:.2}…{lightest:.2}"
+        );
+        let waterway: Vec<&[f32; 4]> = positions
+            .iter()
+            .zip(colors.iter())
+            .filter(|(position, _)| (position[0].abs() - widest).abs() < 1e-3)
+            .map(|(_, color)| color)
+            .collect();
+        assert!(!waterway.is_empty(), "у кромки нет вершин ватервейса");
+        for color in waterway {
+            assert!(color[2] > color[0], "ватервейс не стальной: цвет {color:?}");
         }
     }
 }

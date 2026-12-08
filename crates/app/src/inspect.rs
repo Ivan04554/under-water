@@ -21,7 +21,7 @@ use bevy::camera::RenderTarget;
 use bevy::prelude::*;
 use bevy::window::WindowRef;
 
-use crate::dev::Args;
+use crate::dev::{Args, InspectView};
 use crate::orbit::{self, MAX_PITCH, OrbitInput};
 use crate::vessel::Vessel;
 
@@ -66,6 +66,20 @@ pub fn requested(args: Option<Res<Args>>) -> bool {
     args.is_some_and(|args| args.inspect)
 }
 
+/// Ракурс осмотра — пара углов (азимут, возвышение).
+///
+/// Одна функция на флаг `--inspect-view` и на клавиши `1`–`4`: два списка
+/// ракурсов разошлись бы молча, как только один из них поправят.
+pub fn preset(view: InspectView) -> (f32, f32) {
+    match view {
+        InspectView::Default => (DEFAULT_YAW, DEFAULT_PITCH),
+        InspectView::Beam => (FRAC_PI_2, DEFAULT_PITCH),
+        InspectView::Bow => (PI, DEFAULT_PITCH),
+        InspectView::Stern => (0.0, DEFAULT_PITCH),
+        InspectView::Top => (DEFAULT_YAW, MAX_PITCH),
+    }
+}
+
 /// Окно осмотра открыто и его ресурс уже есть.
 pub fn ready(inspect: Option<Res<Inspect>>) -> bool {
     inspect.is_some()
@@ -75,7 +89,7 @@ pub fn ready(inspect: Option<Res<Inspect>>) -> bool {
 ///
 /// Поза камеры здесь не считается: её каждый кадр выставляет [`orbit_inspect`],
 /// и второй экземпляр той же математики только разошёлся бы с первым.
-pub fn setup_inspect(mut commands: Commands) {
+pub fn setup_inspect(mut commands: Commands, args: Option<Res<Args>>) {
     let window = commands
         .spawn(Window {
             title: "Under Water — обводы · ЛКМ — вращать · колесо — масштаб · \
@@ -109,10 +123,15 @@ pub fn setup_inspect(mut commands: Commands) {
         InspectCamera,
     ));
 
+    // Ракурс при открытии: `--inspect-view`, по умолчанию — общий вид.
+    let (yaw, pitch) = preset(
+        args.map(|args| args.inspect_view)
+            .unwrap_or(InspectView::Default),
+    );
     commands.insert_resource(Inspect {
         window,
-        yaw: DEFAULT_YAW,
-        pitch: DEFAULT_PITCH,
+        yaw,
+        pitch,
         distance: DEFAULT_DISTANCE,
     });
 }
@@ -135,24 +154,19 @@ pub fn orbit_inspect(
 
     // Готовые ракурсы: те же, что у следящей камеры (борт, нос, корма), плюс
     // вид сверху — на нём проверяется палуба в плане. `0` — вернуть исходный.
-    if keys.just_pressed(KeyCode::Digit1) {
-        inspect.yaw = FRAC_PI_2;
-        inspect.pitch = DEFAULT_PITCH;
+    for (key, view) in [
+        (KeyCode::Digit1, InspectView::Beam),
+        (KeyCode::Digit2, InspectView::Bow),
+        (KeyCode::Digit3, InspectView::Stern),
+        (KeyCode::Digit4, InspectView::Top),
+        (KeyCode::Digit0, InspectView::Default),
+    ] {
+        if keys.just_pressed(key) {
+            (inspect.yaw, inspect.pitch) = preset(view);
+        }
     }
-    if keys.just_pressed(KeyCode::Digit2) {
-        inspect.yaw = PI;
-        inspect.pitch = DEFAULT_PITCH;
-    }
-    if keys.just_pressed(KeyCode::Digit3) {
-        inspect.yaw = 0.0;
-        inspect.pitch = DEFAULT_PITCH;
-    }
-    if keys.just_pressed(KeyCode::Digit4) {
-        inspect.pitch = MAX_PITCH;
-    }
+    // Сброс заодно возвращает дистанцию: `0` — «как было при открытии».
     if keys.just_pressed(KeyCode::Digit0) {
-        inspect.yaw = DEFAULT_YAW;
-        inspect.pitch = DEFAULT_PITCH;
         inspect.distance = DEFAULT_DISTANCE;
     }
 
@@ -204,18 +218,39 @@ mod tests {
 
     #[test]
     fn digit_presets_stay_inside_the_limits() {
-        // Ракурсы `1`…`4` — те же углы, что в `orbit_inspect`; проверяем, что
-        // они не выводят камеру за пределы, которые система потом зажимает.
-        for (yaw, pitch) in [
-            (FRAC_PI_2, DEFAULT_PITCH),
-            (PI, DEFAULT_PITCH),
-            (0.0, DEFAULT_PITCH),
-            (DEFAULT_YAW, MAX_PITCH),
+        // Ракурсы `1`…`4` и `--inspect-view` берут углы из одной функции —
+        // проверяем, что ни один не выводит камеру за пределы, которые система
+        // потом зажимает.
+        let mut top_pitch = f32::MIN;
+        for (view, name) in [
+            (InspectView::Beam, "борт"),
+            (InspectView::Bow, "нос"),
+            (InspectView::Stern, "корма"),
+            (InspectView::Top, "сверху"),
+            (InspectView::Default, "по умолчанию"),
         ] {
-            assert!(pitch.abs() <= MAX_PITCH, "возвышение вне предела: {pitch}");
+            let (yaw, pitch) = preset(view);
+            assert!(
+                pitch.abs() <= MAX_PITCH,
+                "{name}: возвышение вне предела {pitch}"
+            );
             let offset = orbit_offset(yaw, pitch, DEFAULT_DISTANCE, LENGTH);
-            assert!(offset.length() > MIN_DISTANCE * LENGTH, "{offset:?}");
-            assert!(offset.length() < MAX_DISTANCE * LENGTH, "{offset:?}");
+            assert!(
+                offset.length() > MIN_DISTANCE * LENGTH,
+                "{name}: {offset:?}"
+            );
+            assert!(
+                offset.length() < MAX_DISTANCE * LENGTH,
+                "{name}: {offset:?}"
+            );
+            if view == InspectView::Top {
+                top_pitch = pitch;
+            }
         }
+        // «Сверху» — это сверху: палуба в плане, а не пологий ракурс.
+        assert!(
+            top_pitch > 1.0,
+            "вид сверху смотрит с высоты {top_pitch} рад"
+        );
     }
 }

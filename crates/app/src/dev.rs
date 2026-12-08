@@ -25,6 +25,8 @@ pub struct Args {
     pub inspect: bool,
     /// `--shot-window=<primary|inspect>`: какое окно снимать по `--shot`.
     pub shot_window: ShotWindow,
+    /// `--inspect-view=<ракурс>`: откуда смотрит окно осмотра при открытии.
+    pub inspect_view: InspectView,
     /// `--help`: напечатать справку и выйти.
     pub help: bool,
 }
@@ -74,6 +76,40 @@ impl View {
     }
 }
 
+/// Ракурс окна осмотра при открытии: `--inspect-view=`.
+///
+/// Ракурсы те же, что на клавишах `1`–`4`, но флаг нужен для приёмки: рисунок
+/// настила, люки и леера видны только сверху, а снимок, который нельзя
+/// повторить командой, — не приёмка, а картинка. Умолчание — три четверти с
+/// борта, как и было до появления флага.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum InspectView {
+    /// Три четверти с борта — общий вид по умолчанию.
+    #[default]
+    Default,
+    /// С борта: силуэт целиком.
+    Beam,
+    /// С носа.
+    Bow,
+    /// С кормы.
+    Stern,
+    /// Сверху: палуба в плане — настил, люки, орудие.
+    Top,
+}
+
+impl InspectView {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "default" => Some(Self::Default),
+            "beam" => Some(Self::Beam),
+            "bow" => Some(Self::Bow),
+            "stern" => Some(Self::Stern),
+            "top" => Some(Self::Top),
+            _ => None,
+        }
+    }
+}
+
 /// Какое окно снимать по `--shot`.
 ///
 /// Окон теперь два, и они показывают разное: главное — пиксельную картинку с
@@ -108,6 +144,7 @@ impl Default for Args {
             view: View::default(),
             inspect: false,
             shot_window: ShotWindow::default(),
+            inspect_view: InspectView::default(),
             help: false,
         }
     }
@@ -143,6 +180,7 @@ Under Water
   --depth=<м>       начать с этой глубины (лодка сразу на ней)
   --view=<ракурс>   stern (по умолчанию) | beam | bow — откуда смотрит камера
   --inspect         второе окно: чистое 3D лодки, орбита мышью, ракурсы 1–4
+  --inspect-view=V  окно осмотра: default | beam | bow | stern | top
   --shot-window=W   primary (по умолчанию) | inspect — какое окно снимать
   --probe=gpu       напечатать сведения о GPU и выйти
   --help            эта справка";
@@ -176,6 +214,13 @@ Under Water
                 match ShotWindow::parse(value) {
                     Some(window) => args.shot_window = window,
                     None => warn!("Неизвестное окно: {value} (primary | inspect)"),
+                }
+            } else if let Some(value) = arg.strip_prefix("--inspect-view=") {
+                match InspectView::parse(value) {
+                    Some(view) => args.inspect_view = view,
+                    None => warn!(
+                        "Неизвестный ракурс осмотра: {value} (default | beam | bow | stern | top)"
+                    ),
                 }
             } else if arg == "--inspect" {
                 args.inspect = true;
@@ -268,6 +313,28 @@ mod tests {
         // Опечатка не должна молча менять окно снимка.
         let broken = parse(&["--shot-window=оба"]);
         assert_eq!(broken.shot_window, ShotWindow::Primary);
+        assert_eq!(broken, Args::default());
+    }
+
+    #[test]
+    fn inspect_view_is_parsed() {
+        // Умолчание — тот же общий вид, что был до флага: иначе снимки
+        // окна осмотра сдвинулись бы от одного появления аргумента.
+        assert_eq!(parse(&[]).inspect_view, InspectView::Default);
+        for (name, view) in [
+            ("beam", InspectView::Beam),
+            ("bow", InspectView::Bow),
+            ("stern", InspectView::Stern),
+            ("top", InspectView::Top),
+        ] {
+            assert_eq!(
+                parse(&[&format!("--inspect-view={name}")]).inspect_view,
+                view
+            );
+        }
+        // Опечатка не должна молча оставлять ракурс по умолчанию.
+        let broken = parse(&["--inspect-view=сверху"]);
+        assert_eq!(broken.inspect_view, InspectView::Default);
         assert_eq!(broken, Args::default());
     }
 }
