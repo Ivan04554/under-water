@@ -124,15 +124,19 @@ pub fn setup_inspect(mut commands: Commands, args: Option<Res<Args>>) {
     ));
 
     // Ракурс при открытии: `--inspect-view`, по умолчанию — общий вид.
+    // Приближение — `--inspect-zoom`: приёмке разреза нужен кадр, где корпус
+    // занимает кадр целиком, а не полосу в середине.
     let (yaw, pitch) = preset(
-        args.map(|args| args.inspect_view)
+        args.as_deref()
+            .map(|args| args.inspect_view)
             .unwrap_or(InspectView::Default),
     );
+    let zoom = args.as_deref().map_or(1.0, |args| args.inspect_zoom);
     commands.insert_resource(Inspect {
         window,
         yaw,
         pitch,
-        distance: DEFAULT_DISTANCE,
+        distance: (DEFAULT_DISTANCE * zoom).clamp(MIN_DISTANCE, MAX_DISTANCE),
     });
 }
 
@@ -140,6 +144,7 @@ pub fn setup_inspect(mut commands: Commands, args: Option<Res<Args>>) {
 pub fn orbit_inspect(
     mut inspect: ResMut<Inspect>,
     vessel: Res<Vessel>,
+    section: Option<Res<crate::section::SectionView>>,
     input: OrbitInput,
     windows: Query<&Window>,
     mut cameras: Query<&mut Transform, With<InspectCamera>>,
@@ -190,7 +195,12 @@ pub fn orbit_inspect(
         }
     }
 
-    let target = vessel.boat.position + Vec3::Y * (AIM_HEIGHT * length);
+    // В разрезе прицел — на середину прочного корпуса: он несимметричен, и
+    // прицел в начало координат ставит разрез вполкадра вправо.
+    let target = match section.as_deref() {
+        Some(section) => vessel.boat.position + vessel.boat.rotation * section.focus,
+        None => vessel.boat.position + Vec3::Y * (AIM_HEIGHT * length),
+    };
     let offset = orbit::orbit_offset(inspect.yaw, inspect.pitch, inspect.distance, length);
     for mut transform in &mut cameras {
         *transform = Transform::from_translation(target + offset).looking_at(target, Vec3::Y);

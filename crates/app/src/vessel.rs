@@ -20,7 +20,8 @@ use bevy::input::mouse::MouseScrollUnit;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use game_data::sections::{HullShape, SectionRing};
+use game_data::Compartment;
+use game_data::sections::{HullShape, SectionRing, Sections};
 use sim::autopilot::DepthAutopilot;
 use sim::boat::{Boat, BoatParams};
 use sim::hull::Hull;
@@ -49,6 +50,20 @@ pub struct Vessel {
 #[derive(Component)]
 pub struct BoatMesh;
 
+/// Обводы и отсеки лодки — из этого строится и физика, и разрез.
+///
+/// Ресурс, а не поле `Vessel`: физике отсеки не нужны (плавучесть считается по
+/// прочному корпусу), а разрезу M4 нужны обводы целиком — по ним строится
+/// половинка обшивки. Держать это в одном месте — единственный способ не
+/// завести «вторую лодку для картинки».
+#[derive(Resource, Debug)]
+pub struct BoatShape {
+    /// Та же таблица сечений, что читает плавучесть.
+    pub sections: Sections,
+    /// Отсеки из `assets/boats/<id>.ron`: границы, назначение, оборудование.
+    pub compartments: Vec<Compartment>,
+}
+
 /// Приборы в углу экрана.
 #[derive(Component)]
 pub struct Hud;
@@ -69,6 +84,12 @@ pub fn setup_vessel(
     let sections = shape.generate().expect("обводы VIIB должны достраиваться");
     for issue in sections.validate() {
         warn!("обводы лодки: {issue}");
+    }
+    // Отсеки сверяются с **обводами**, а не с ТТХ: прочный корпус 55,1 м, и
+    // разрез обязан покрыть именно его. Ошибка здесь — не «красивость»: в M9
+    // по этому же списку считается затопление.
+    for issue in spec.validate_compartments(sections.hull_span()) {
+        warn!("отсеки лодки: {issue}");
     }
 
     // Физике нужен только прочный корпус: он один вытесняет воду. Лёгкий
@@ -202,6 +223,13 @@ pub fn setup_vessel(
     }
     let kit = detail::Kit::new(&mut meshes, &mut materials);
     detail::spawn(&mut commands, &sections, root, &kit);
+
+    // Обводы и отсеки — в ресурс: по ним M4 строит разрез. Это те же числа,
+    // что ушли в физику, а не отдельная «модель для картинки».
+    commands.insert_resource(BoatShape {
+        sections: sections.clone(),
+        compartments: spec.compartments.clone(),
+    });
 
     commands.insert_resource(Vessel {
         boat,
@@ -498,6 +526,102 @@ fn ring_center(section: &SectionRing) -> [f32; 2] {
     [sum[0] / count, sum[1] / count]
 }
 
+/// Половинка обшивки — разрез по диаметральной плоскости (M4).
+///
+/// Оставляем **левый** борт: контур сечения собран как «киль → правый борт →
+/// палуба по диаметрали → левый борт», поэтому левая половина — это хвост
+/// кольца от точки на диаметрали (`ring/2`) до киля (`0`). Обе крайние точки
+/// контура лежат ровно на `x = 0`, поэтому кромка разреза идёт по диаметрали, а
+/// не по «примерно середине»: резать готовый меш по экранной плоскости значило
+/// бы получить рваный край и открытые торцы вместо обвода.
+///
+/// Обход вершин тот же, что у целой ленты, поэтому нормали смотрят наружу;
+/// материал разреза рисуется с `cull_mode: None`, и внутренняя сторона борта
+/// видна с правого борта — оттуда и смотрит камера приёмки.
+pub(crate) fn half_shell(rings: &[SectionRing]) -> Mesh {
+    let ring = rings[0].outline.len();
+    let half = ring / 2;
+    // Точки от диаметрали до киля включительно: она же — кромка разреза.
+    let arc = ring - half + 1;
+
+    let mut positions: Vec<[f32; 3]> = Vec::with_capacity(rings.len() * arc);
+    for section in rings {
+        for step in 0..arc {
+            let point = section.outline[(half + step) % ring];
+            positions.push([point[0], point[1], section.z]);
+        }
+    }
+
+    let mut indices: Vec<u32> = Vec::with_capacity((rings.len() - 1) * (arc - 1) * 6);
+    for row in 0..rings.len() - 1 {
+        for step in 0..arc - 1 {
+            let a = (row * arc + step) as u32;
+            let b = a + 1;
+            let d = a + arc as u32;
+            let c = d + 1;
+            indices.extend_from_slice(&[a, b, c, a, c, d]);
+        }
+    }
+
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    );
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+    mesh.insert_indices(Indices::U32(indices));
+    mesh.compute_normals();
+    mesh
+}
+
+/// Сечение на произвольной позиции `z` — «шпангоут» между табличными.
+///
+/// Резать по ближайшему табличному сечению значило бы, что `--section-z=8,5`
+/// режет там, где стоит шпангоут (9,3 м), и флаг перестал бы быть
+/// воспроизводимым. Точки соседних контуров соответствуют друг другу (это одно
+/// и то же кольцо), поэтому линейная интерполяция даёт настоящий шпангоут на
+/// заданной позиции.
+pub(crate) fn ring_at(rings: &[SectionRing], z: f32) -> Option<SectionRing> {
+    let first = rings.iter().position(|ring| ring.z >= z)?;
+    let aft = &rings[first];
+    if (aft.z - z).abs() < 1e-4 {
+        return Some(aft.clone());
+    }
+    let before = rings.get(first.checked_sub(1)?)?;
+    let span = aft.z - before.z;
+    if span.abs() < f32::EPSILON {
+        return Some(aft.clone());
+    }
+    let t = (z - before.z) / span;
+    let outline = before
+        .outline
+        .iter()
+        .zip(aft.outline.iter())
+        .map(|(a, b)| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
+        .collect();
+    Some(SectionRing { z, outline })
+}
+
+/// Обшивка без носовой части — разрез по шпангоуту `z_cut` (M4).
+///
+/// Остаётся кормовая часть от точного шпангоута на `z_cut`; торец разреза не
+/// закрывается заглушкой (`caps: false`), иначе вместо «внутри лодки» в кадре
+/// была бы закрашенная плоскость. Полосы считаются по среднему сечению
+/// оставшейся части — скуловой шов и кромка настила те же, что у целой лодки.
+///
+/// `None`, если резать нечего: секущая плоскость вне корпуса.
+pub(crate) fn truncated_shell(rings: &[SectionRing], z_cut: f32) -> Option<Mesh> {
+    let cut = ring_at(rings, z_cut)?;
+    let first = rings.iter().position(|ring| ring.z > z_cut)?;
+    let mut aft: Vec<SectionRing> = Vec::with_capacity(rings.len() - first + 1);
+    aft.push(cut);
+    aft.extend_from_slice(&rings[first..]);
+    if aft.len() < 2 {
+        return None;
+    }
+    let bands = bands(&aft[aft.len() / 2].outline);
+    Some(band_mesh(&aft, &bands.shell, false))
+}
+
 /// Клавиши → приказы → шаг физики → поза корпуса.
 ///
 /// Такт берётся из кадра, но `Boat::step` сам дробит его на подшаги, поэтому
@@ -655,7 +779,11 @@ fn apply_mouse(orbit: &mut CameraOrbit, drag: Vec2, scroll: f32, unit: MouseScro
 }
 
 /// Приборы: глубина, дифферент, крен, ход, балласт.
-pub fn update_hud(vessel: Res<Vessel>, mut hud: Query<&mut Text, With<Hud>>) {
+pub fn update_hud(
+    vessel: Res<Vessel>,
+    args: Option<Res<Args>>,
+    mut hud: Query<&mut Text, With<Hud>>,
+) {
     let Ok(mut text) = hud.single_mut() else {
         return;
     };
@@ -671,8 +799,19 @@ pub fn update_hud(vessel: Res<Vessel>, mut hud: Query<&mut Text, With<Hud>>) {
         "дизели"
     };
 
+    // Заголовок называет то, что видно в кадре: снаружи — корпус, в разрезе —
+    // отсеки. Иначе снимок разреза подписан «корпус с навесным».
+    let section = args.map(|args| args.section).unwrap_or_default();
+    let title = match section {
+        crate::dev::Section::Diametral => "UNDER WATER · M4 — разрез по диаметрали: отсеки",
+        crate::dev::Section::Frame => "UNDER WATER · M4 — разрез по шпангоуту",
+        crate::dev::Section::Off => {
+            "UNDER WATER · M3 — корпус Type VIIB: скула, киль, настил, мостик, навесное"
+        }
+    };
+
     *text = Text::new(format!(
-        "UNDER WATER · M3 — корпус Type VIIB: скула, киль, настил, мостик, навесное\n\
+        "{title}\n\
          Глубина под килем: {depth:>6.1} м   (приказ {target:.0} м)\n\
          Дифферент: {:>6.1}°   Крен: {:>5.1}°\n\
          Ход: {:>4.1} м/с ({:>4.1} уз, {drive})\n\
@@ -1004,5 +1143,135 @@ mod tests {
         for color in waterway {
             assert!(color[2] > color[0], "ватервейс не стальной: цвет {color:?}");
         }
+    }
+
+    /// Разрез по диаметрали: остаётся один борт, кромка — ровно по `x = 0`.
+    ///
+    /// Проверяется то, что видно в кадре и что ломается от одной ошибки в
+    /// индексах: ни одной вершины с правого борта (иначе разрез «просвечивает»
+    /// полосой), кромка начинается на палубе и кончается на киле (иначе
+    /// остаётся щель по диаметрали), и меш доходит до обоих штевней.
+    #[test]
+    fn the_diametral_cut_keeps_one_board() {
+        use bevy::mesh::VertexAttributeValues;
+        use game_data::sections::HullShape;
+
+        const SHAPE: &str = include_str!("../../../assets/boats/type_viib_shape.ron");
+        let sections = HullShape::from_ron(SHAPE)
+            .expect("обводы VIIB разбираются")
+            .generate()
+            .expect("обводы VIIB достраиваются");
+        let rings = &sections.hull;
+
+        let mesh = half_shell(rings);
+        let Some(VertexAttributeValues::Float32x3(positions)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("у половинки обшивки нет позиций");
+        };
+        assert_eq!(
+            positions.len(),
+            rings.len() * (rings[0].outline.len() / 2 + 1),
+            "половинка собрана не по половине кольца"
+        );
+
+        // Правого борта нет: ось X в корпусе — полуширина, +X — правый борт.
+        let starboard = positions
+            .iter()
+            .map(|position| position[0])
+            .fold(f32::MIN, f32::max);
+        assert!(
+            starboard <= 1e-4,
+            "в разрезе остался правый борт: x до {starboard:.3} м"
+        );
+
+        // Кромка разреза: на каждом сечении есть точка на палубе и на киле.
+        for ring in rings {
+            let on_diametral: Vec<&[f32; 3]> = positions
+                .iter()
+                .filter(|position| (position[2] - ring.z).abs() < 1e-4)
+                .filter(|position| position[0].abs() < 1e-4)
+                .collect();
+            assert_eq!(
+                on_diametral.len(),
+                2,
+                "на z = {:.1} м кромка разреза не от палубы до киля",
+                ring.z
+            );
+            let (low, high) = on_diametral.iter().fold((f32::MAX, f32::MIN), |acc, p| {
+                (acc.0.min(p[1]), acc.1.max(p[1]))
+            });
+            assert!((low - ring.bottom()).abs() < 1e-3, "кромка не на киле");
+            assert!((high - ring.top()).abs() < 1e-3, "кромка не на палубе");
+        }
+
+        // Разрез идёт по всей длине прочного корпуса, а не по её половине.
+        let (nose, stern) = sections.hull_span();
+        let (z_min, z_max) = positions.iter().fold((f32::MAX, f32::MIN), |acc, p| {
+            (acc.0.min(p[2]), acc.1.max(p[2]))
+        });
+        assert!((z_min - nose).abs() < 1e-3 && (z_max - stern).abs() < 1e-3);
+
+        // Нормали наружу: на киле смотрят вниз, на палубе — вверх. Иначе
+        // внутренняя сторона борта была бы освещена «изнутри» и разрез читался
+        // бы вывернутым наизнанку.
+        let Some(VertexAttributeValues::Float32x3(normals)) =
+            mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+        else {
+            panic!("у половинки обшивки нет нормалей");
+        };
+        for (position, normal) in positions.iter().zip(normals.iter()) {
+            if position[1] < 0.2 {
+                assert!(normal[1] < -0.5, "нормаль киля не вниз: {normal:?}");
+            }
+            if position[1] > 4.5 {
+                assert!(normal[1] > 0.5, "нормаль палубы не вверх: {normal:?}");
+            }
+        }
+    }
+
+    /// Разрез по шпангоуту: носовая часть снята, кормовая на месте.
+    ///
+    /// Торец не заглушен — иначе в кадре была бы плоскость вместо внутренностей.
+    /// Поэтому проверяется, что меш кончается точно на секущей плоскости и что
+    /// треугольников меньше, чем у целой обшивки, но не ноль.
+    #[test]
+    fn the_frame_cut_drops_the_bow() {
+        use bevy::mesh::VertexAttributeValues;
+        use game_data::sections::HullShape;
+
+        const SHAPE: &str = include_str!("../../../assets/boats/type_viib_shape.ron");
+        let sections = HullShape::from_ron(SHAPE)
+            .expect("обводы VIIB разбираются")
+            .generate()
+            .expect("обводы VIIB достраиваются");
+        let rings = &sections.hull;
+        let (nose, stern) = sections.hull_span();
+
+        let cut = 0.0;
+        for cut in [cut, 8.5, -19.0] {
+            let mesh = truncated_shell(rings, cut).expect("шпангоут внутри корпуса режется");
+            let Some(VertexAttributeValues::Float32x3(positions)) =
+                mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+            else {
+                panic!("у обрезанной обшивки нет позиций");
+            };
+            let (z_min, z_max) = positions.iter().fold((f32::MAX, f32::MIN), |acc, p| {
+                (acc.0.min(p[2]), acc.1.max(p[2]))
+            });
+            assert!(
+                (z_min - cut).abs() < 1e-3,
+                "срез не на шпангоуте {cut}: {z_min}"
+            );
+            assert!((z_max - stern).abs() < 1e-3, "корма потерялась: {z_max}");
+            assert!(z_min > nose + 1.0, "нос не снят: {z_min}");
+        }
+
+        // Резать нечего: секущая плоскость за кормой или вплотную к срезу.
+        assert!(truncated_shell(rings, stern + 1.0).is_none());
+        assert!(truncated_shell(rings, stern).is_none());
+        assert!(truncated_shell(rings, nose - 1.0).is_none());
+        // Нос — это не «меньше двух сечений», а законный разрез: остаётся всё.
+        assert!(truncated_shell(rings, nose).is_some());
     }
 }

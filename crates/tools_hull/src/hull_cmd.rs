@@ -8,6 +8,7 @@
 use std::process::ExitCode;
 
 use game_data::sections::{HullShape, SectionRing, Sections};
+use game_data::{BoatSpec, Compartment};
 use sim::SEA_WATER_DENSITY;
 use sim::hull::Hull;
 
@@ -407,6 +408,81 @@ fn polygon(
         "<polygon points=\"{}\" fill=\"{fill}\" stroke=\"#101a1e\" stroke-width=\"0.6\"/>\n",
         points.join(" ")
     )
+}
+
+/// `compartments <лодка.ron> <обводы.ron>`: отсеки против прочного корпуса.
+///
+/// Приёмка M4 в командной строке: список отсеков должен покрыть прочный корпус
+/// от носа до кормы без щелей, и сумма длин должна сойтись с его длиной
+/// (±0,5 м). Длина берётся по **обводам** — по тем же сечениям, по которым
+/// считается плавучесть, а не по ТТХ: в 66,5 м входят лёгкий корпус и штевни,
+/// внутри которых отсеков нет.
+pub fn compartments(boat_path: &str, shape_path: &str) -> ExitCode {
+    let text = match std::fs::read_to_string(boat_path) {
+        Ok(text) => text,
+        Err(error) => {
+            eprintln!("compartments: не читается {boat_path}: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let spec = match BoatSpec::from_ron(&text) {
+        Ok(spec) => spec,
+        Err(error) => {
+            eprintln!("compartments: {boat_path} не разбирается:\n{error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let shape = match read_shape(shape_path) {
+        Ok(shape) => shape,
+        Err(code) => return code,
+    };
+    let table = match shape.generate() {
+        Ok(table) => table,
+        Err(error) => {
+            eprintln!("compartments: {shape_path}: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let (nose, stern) = table.hull_span();
+    let issues = spec.validate_compartments((nose, stern));
+    let covered: f32 = spec.compartments.iter().map(Compartment::length_m).sum();
+    println!(
+        "{}: {} отсеков, прочный корпус {nose:.2}…{stern:.2} м ({:.2} м)",
+        spec.id,
+        spec.compartments.len(),
+        stern - nose
+    );
+    println!("    z от     z до  длина  назначение          подпись");
+    for part in &spec.compartments {
+        println!(
+            "  {:>7.2}  {:>7.2}  {:>5.2}  {:<18}  {}",
+            part.z_from,
+            part.z_to,
+            part.length_m(),
+            part.kind.label(),
+            part.label
+        );
+    }
+    println!(
+        "  покрытие: {covered:.2} м против {:.2} м корпуса",
+        stern - nose
+    );
+    for part in &spec.compartments {
+        println!("  {}: {}", part.name, part.equipment.join(", "));
+    }
+    if issues.is_empty() {
+        println!("  замечаний нет");
+    }
+    for issue in &issues {
+        println!("  {issue}");
+    }
+
+    if issues.iter().any(|issue| issue.starts_with("ошибка")) {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
 }
 
 #[cfg(test)]

@@ -145,6 +145,18 @@ impl Sections {
         (z_max - z_min, 2.0 * half, top - bottom)
     }
 
+    /// Границы прочного корпуса по длине, м: `(нос, корма)`.
+    ///
+    /// Нужны отсекам: они обязаны покрыть ровно этот отрезок. Сверять их с
+    /// длиной по ТТХ (66,5 м) нельзя — в неё входят лёгкий корпус и штевни,
+    /// внутри которых отсеков нет.
+    pub fn hull_span(&self) -> (f32, f32) {
+        match (self.hull.first(), self.hull.last()) {
+            (Some(first), Some(last)) => (first.z.min(last.z), first.z.max(last.z)),
+            _ => (0.0, 0.0),
+        }
+    }
+
     /// Проверка таблицы: сечения по порядку, контуры не вывернуты.
     pub fn validate(&self) -> Vec<String> {
         let mut issues = Vec::new();

@@ -27,6 +27,12 @@ pub struct Args {
     pub shot_window: ShotWindow,
     /// `--inspect-view=<ракурс>`: откуда смотрит окно осмотра при открытии.
     pub inspect_view: InspectView,
+    /// `--inspect-zoom=<множитель>`: дистанция окна осмотра в долях обычной.
+    pub inspect_zoom: f32,
+    /// `--section=<разрез>`: снять наружную обшивку, показать отсеки.
+    pub section: Section,
+    /// `--section-z=<м>`: где режет шпангоут (`--section=frame`), по умолчанию мидель.
+    pub section_z: f32,
     /// `--help`: напечатать справку и выйти.
     pub help: bool,
 }
@@ -110,6 +116,44 @@ impl InspectView {
     }
 }
 
+/// Разрез лодки: `--section=`.
+///
+/// Вид «в разрезе» — не украшение, а проверка: отсеки, их границы и объёмы
+/// строятся из тех же данных, что читает физика (обводы прочного корпуса и
+/// список отсеков). Поэтому разрез ловится объективно: если отсек не покрывает
+/// корпус или налезает на соседний, это видно и в тесте, и в кадре.
+///
+/// Секущая плоскость — не «спрятать половину меша на глаз»: половинка обшивки
+/// строится заново по тем же сечениям (`vessel::half_shell`), поэтому кромка
+/// разреза идёт точно по диаметрали, а не по пикселям экрана.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Section {
+    /// Снаружи: лодка как есть, разрез выключен.
+    #[default]
+    Off,
+    /// По диаметральной плоскости: снят правый борт, виден левый изнутри.
+    Diametral,
+    /// По шпангоуту: снята носовая часть до `--section-z`, виден срез.
+    Frame,
+}
+
+impl Section {
+    /// Разрез включён (любой, кроме `Off`).
+    pub fn on(self) -> bool {
+        self != Section::Off
+    }
+
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "off" => Some(Self::Off),
+            // «dp» — по диаметральной плоскости (в плане — ДП), как в чертежах.
+            "dp" | "diametral" => Some(Self::Diametral),
+            "frame" => Some(Self::Frame),
+            _ => None,
+        }
+    }
+}
+
 /// Какое окно снимать по `--shot`.
 ///
 /// Окон теперь два, и они показывают разное: главное — пиксельную картинку с
@@ -145,6 +189,9 @@ impl Default for Args {
             inspect: false,
             shot_window: ShotWindow::default(),
             inspect_view: InspectView::default(),
+            inspect_zoom: 1.0,
+            section: Section::default(),
+            section_z: 0.0,
             help: false,
         }
     }
@@ -181,7 +228,10 @@ Under Water
   --view=<ракурс>   stern (по умолчанию) | beam | bow — откуда смотрит камера
   --inspect         второе окно: чистое 3D лодки, орбита мышью, ракурсы 1–4
   --inspect-view=V  окно осмотра: default | beam | bow | stern | top
+  --inspect-zoom=Z  окно осмотра: дистанция в долях обычной (0,70 — крупнее)
   --shot-window=W   primary (по умолчанию) | inspect — какое окно снимать
+  --section=S       разрез: off (по умолчанию) | dp — по диаметрали | frame — по шпангоуту
+  --section-z=<м>   где режет шпангоут (по умолчанию 0 — мидель)
   --probe=gpu       напечатать сведения о GPU и выйти
   --help            эта справка";
 
@@ -221,6 +271,20 @@ Under Water
                     None => warn!(
                         "Неизвестный ракурс осмотра: {value} (default | beam | bow | stern | top)"
                     ),
+                }
+            } else if let Some(value) = arg.strip_prefix("--inspect-zoom=") {
+                // Ноль и отрицательное значение — не «крупнее», а камера
+                // внутри корпуса; такое число отбрасываем.
+                match value.parse::<f32>() {
+                    Ok(zoom) if zoom.is_finite() && zoom > 0.0 => args.inspect_zoom = zoom,
+                    _ => warn!("Неверное приближение осмотра: {value}"),
+                }
+            } else if let Some(value) = arg.strip_prefix("--section-z=") {
+                args.section_z = value.parse().unwrap_or(args.section_z);
+            } else if let Some(value) = arg.strip_prefix("--section=") {
+                match Section::parse(value) {
+                    Some(section) => args.section = section,
+                    None => warn!("Неизвестный разрез: {value} (off | dp | frame)"),
                 }
             } else if arg == "--inspect" {
                 args.inspect = true;
@@ -314,6 +378,48 @@ mod tests {
         let broken = parse(&["--shot-window=оба"]);
         assert_eq!(broken.shot_window, ShotWindow::Primary);
         assert_eq!(broken, Args::default());
+    }
+
+    #[test]
+    fn inspect_zoom_is_parsed_and_rejected_when_meaningless() {
+        // Умолчание — кадр как раньше: снимки окна осмотра не должны съезжать
+        // от появления флага.
+        assert_eq!(parse(&[]).inspect_zoom, 1.0);
+        assert!((parse(&["--inspect-zoom=0.78"]).inspect_zoom - 0.78).abs() < 1e-6);
+        // Ноль, минус и мусор — не «приближение», а камера внутри лодки.
+        for bad in ["0", "-0.5", "ближе", "inf"] {
+            let args = parse(&[&format!("--inspect-zoom={bad}")]);
+            assert_eq!(args.inspect_zoom, 1.0, "{bad}");
+            assert_eq!(args, Args::default(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn section_is_parsed() {
+        // По умолчанию лодка снаружи: разрез — это отдельный режим, и он не
+        // должен включаться от появления флага в разборе аргументов.
+        assert_eq!(parse(&[]).section, Section::Off);
+        assert!(!parse(&[]).section.on());
+
+        assert_eq!(parse(&["--section=dp"]).section, Section::Diametral);
+        assert_eq!(
+            parse(&["--section=diametral"]).section,
+            Section::Diametral,
+            "полное имя — это тот же разрез по диаметрали"
+        );
+        assert_eq!(parse(&["--section=frame"]).section, Section::Frame);
+        assert_eq!(parse(&["--section=off"]).section, Section::Off);
+        assert!(parse(&["--section=frame"]).section.on());
+
+        // Опечатка не должна молча резать лодку.
+        let broken = parse(&["--section=пополам"]);
+        assert_eq!(broken.section, Section::Off);
+        assert_eq!(broken, Args::default());
+
+        // Шпангоут по умолчанию — мидель, и `--section-z` его двигает.
+        assert_eq!(parse(&[]).section_z, 0.0);
+        assert!((parse(&["--section-z=8.5"]).section_z - 8.5).abs() < 1e-6);
+        assert_eq!(parse(&["--section-z=середина"]).section_z, 0.0);
     }
 
     #[test]

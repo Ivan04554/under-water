@@ -41,5 +41,78 @@ BoatSpec(
         range_surface_nm: 8700.0,
         range_submerged_nm: 90.0,
     ),
+    // Отсеки прочного корпуса — **данные, а не картинка**. По этому списку
+    // строится и разрез M4, и (в M9) затопление: границы и назначение одни на
+    // всё. Границы заданы в тех же координатах, что у сечений (`-Z` — нос),
+    // и покрывают прочный корпус целиком: −32,00 … 23,10 м — это его длина
+    // 55,1 м (`type_viib_shape.ron`), а не 66,5 м по ТТХ: внутри лёгкого
+    // корпуса и штевней отсеков нет. Держит
+    // `type_viib_compartments_cover_the_pressure_hull` и
+    // `tools_hull compartments`.
+    //
+    // Пропорции по VIIB: торпедный отсек в носу, за ним аккумуляторная яма и
+    // кубрик, центральный пост под рубкой, каюты офицеров, самый длинный —
+    // дизельный (у VIIB он удлинён на 1,2 м против VIIA), электромоторный,
+    // кормовой торпедный. Оборудование — имена узлов, которые появятся в M5;
+    // `valve_ballast_bow` и `gauge_depth` из списка упрощений M3 живут именно
+    // здесь: у них нет наружной геометрии.
+    compartments: [
+        (
+            name: "torpedo_bow",
+            label: "Торпедный",
+            kind: Torpedo,
+            z_from: -32.00,
+            z_to: -24.00,
+            equipment: ["tubes_bow", "torpedo_rack_bow"],
+        ),
+        (
+            name: "battery_bow",
+            label: "Аккумуляторный",
+            kind: Battery,
+            z_from: -24.00,
+            z_to: -17.00,
+            equipment: ["battery_cells_bow"],
+        ),
+        (
+            name: "control_room",
+            label: "Центральный пост",
+            kind: Control,
+            z_from: -17.00,
+            z_to: -10.50,
+            equipment: ["periscope_attack", "periscope_sky", "valve_ballast_bow", "gauge_depth"],
+        ),
+        (
+            name: "living",
+            label: "Жилой",
+            kind: Living,
+            z_from: -10.50,
+            z_to: -4.50,
+            equipment: ["galley", "heads", "commander_bunk"],
+        ),
+        (
+            name: "diesel",
+            label: "Дизельный",
+            kind: Diesel,
+            z_from: -4.50,
+            z_to: 7.50,
+            equipment: ["diesel_port", "diesel_starboard", "compressor"],
+        ),
+        (
+            name: "motor",
+            label: "Электромоторный",
+            kind: Motor,
+            z_from: 7.50,
+            z_to: 17.50,
+            equipment: ["motor_port", "motor_starboard", "battery_cells_stern"],
+        ),
+        (
+            name: "torpedo_stern",
+            label: "Кормовой торпедный",
+            kind: Torpedo,
+            z_from: 17.50,
+            z_to: 23.10,
+            equipment: ["tube_stern", "torpedo_rack_stern"],
+        ),
+    ],
     sources: [],
 )

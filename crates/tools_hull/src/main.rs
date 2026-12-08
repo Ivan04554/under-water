@@ -21,6 +21,8 @@ tools_hull — инструменты пайплайна Under Water
   silhouette <обводы.ron> <вид.svg> [--save-etalon <эталон.ron>] [--compare <эталон.ron>]
                                      силуэт сбоку и сверху; --compare — IoU и RMS
                                      кромок против эталона, приёмка M3
+  compartments <лодка.ron> <обводы.ron>
+                                     отсеки: границы, покрытие корпуса, стыки — приёмка M4
   help                               эта справка";
 
 fn main() -> ExitCode {
@@ -48,6 +50,13 @@ fn main() -> ExitCode {
             (Some(shape), Some(out)) => hull_cmd::silhouette(shape, out, &args[3..]),
             _ => {
                 eprintln!("silhouette: нужны путь к обводам и путь к SVG");
+                ExitCode::FAILURE
+            }
+        },
+        Some("compartments") => match (args.get(1), args.get(2)) {
+            (Some(boat), Some(shape)) => hull_cmd::compartments(boat, shape),
+            _ => {
+                eprintln!("compartments: нужны путь к лодке и путь к обводам");
                 ExitCode::FAILURE
             }
         },

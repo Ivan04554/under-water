@@ -11,6 +11,7 @@ mod detail;
 mod dev;
 mod inspect;
 mod orbit;
+mod section;
 mod vessel;
 
 use bevy::camera::RenderTarget;
@@ -36,6 +37,21 @@ pub const SEA_LEVEL: f32 = 0.0;
 /// Спрайт, который показывает отрендеренную 3D-картинку в окне.
 #[derive(Component)]
 struct SceneView;
+
+/// Плоскость моря.
+///
+/// Метка нужна разрезу: вода полупрозрачная и накрывает всё, что ниже
+/// ватерлинии, — а отсеки почти целиком ниже неё. В виде «внутри лодки» воду
+/// прячут, иначе вместо разреза в кадре плавают мутные ящики.
+#[derive(Component)]
+pub struct SeaSurface;
+
+/// Мерная рейка 10 м по воде — проверка масштаба «на глаз» в главном окне.
+///
+/// В разрезе она оказывается между камерой и лодкой и читается столбом посреди
+/// корпуса, поэтому там её тоже прячут.
+#[derive(Component)]
+pub struct ScaleRod;
 
 /// Следящая камера главного окна.
 ///
@@ -76,6 +92,18 @@ fn main() {
             setup_inspect.after(setup_vessel).run_if(inspect::requested),
         )
         .add_systems(
+            Startup,
+            (
+                section::hide_scene,
+                section::setup_section
+                    .after(setup_vessel)
+                    .after(setup_inspect),
+            )
+                .chain()
+                .after(setup)
+                .run_if(section::requested),
+        )
+        .add_systems(
             Update,
             (
                 report_gpu,
@@ -90,6 +118,7 @@ fn main() {
                 .chain(),
         )
         .add_systems(Update, orbit_inspect.run_if(inspect::ready))
+        .add_systems(Update, section::place_labels)
         .run();
 }
 
@@ -170,6 +199,7 @@ fn setup(
         })),
         Transform::from_xyz(0.0, SEA_LEVEL, 0.0),
         NotShadowCaster,
+        SeaSurface,
     ));
 
     // --- Лодку спавнит `vessel::setup_vessel`: корпус из тех же сечений,
@@ -179,6 +209,7 @@ fn setup(
         Mesh3d(meshes.add(Cuboid::new(10.0, 0.08, 0.3))),
         MeshMaterial3d(materials.add(Color::srgb(0.85, 0.8, 0.55))),
         Transform::from_xyz(18.0, SEA_LEVEL + 0.05, 0.0),
+        ScaleRod,
     ));
 
     // --- Свет ---
